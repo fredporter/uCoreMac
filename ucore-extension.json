@@ -1,0 +1,13 @@
+{
+  "id": "ucore-mac",
+  "name": "uCore macOS Platform Addon",
+  "kind": "plugin",
+  "version": "0.1.0",
+  "description": "macOS platform-native integration: Apple PIM, Shortcuts, and Apple Intelligence capture bridge for uCore",
+  "optional": true,
+  "platform": "darwin",
+  "api_prefix": "/api/mac",
+  "entrypoint": "udos_mac.setup",
+  "route_registrar": "udos_mac.routes.register_routes",
+  "dependencies": ["ucore-core", "ucore-secrets", "ucore-flow"]
+}
