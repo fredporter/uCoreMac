@@ -7,7 +7,10 @@
   "optional": true,
   "platform": "darwin",
   "api_prefix": "/api/mac",
-  "entrypoint": "udos_mac.setup",
-  "route_registrar": "udos_mac.routes.register_routes",
-  "dependencies": ["ucore-core", "ucore-secrets", "ucore-flow"]
+  "route_registrar": "udos_mac.src.routes.register_mac_routes",
+  "dependencies": [
+    "ucore-core",
+    "ucore-secrets",
+    "uflow"
+  ]
 }

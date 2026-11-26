@@ -2,7 +2,7 @@
 
 Provides endpoints for:
 - Host capability discovery (/api/mac/capabilities)
-- Active Safari tab discovery and research intake (/api/host/safari/*)
+- Active Safari tab discovery and research intake (/api/mac/safari/*)
 - Apple Notes export (/api/mac/notes/export)
 - Apple Reminders export (/api/mac/reminders/export)
 - Host notification and speech (/api/mac/notify, /api/mac/say)
@@ -10,7 +10,9 @@ Provides endpoints for:
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from urllib.parse import urlsplit
 
 from aiohttp import web
 
@@ -36,14 +38,14 @@ def set_host_pim_service(service: HostPIMService | None) -> None:
 async def handle_mac_capabilities(request: web.Request) -> web.Response:
     """GET /api/mac/capabilities — Discover host OS capabilities non-invasively."""
     svc = get_host_pim_service()
-    caps = svc.probe_capabilities()
+    caps = await asyncio.to_thread(svc.probe_capabilities)
     return web.json_response(caps)
 
 
 async def handle_mac_safari_active(request: web.Request) -> web.Response:
     """GET /api/mac/safari/active — Query the URL and title of Safari's active tab."""
     svc = get_host_pim_service()
-    data = svc.get_active_safari_tab()
+    data = await asyncio.to_thread(svc.get_active_safari_tab)
     status = 200 if data.get("ok") else (200 if not data.get("running") else 500)
     return web.json_response(data, status=status)
 
@@ -57,7 +59,7 @@ async def handle_mac_safari_intake(request: web.Request) -> web.Response:
 
     notes = body.get("notes", "")
     svc = get_host_pim_service()
-    result = svc.intake_safari_to_research(notes=notes)
+    result = await asyncio.to_thread(svc.intake_safari_to_research, notes=notes)
 
     if not result.get("ok"):
         return web.json_response(result, status=400)
@@ -97,7 +99,7 @@ async def handle_mac_notes_export(request: web.Request) -> web.Response:
     folder = body.get("folder")
 
     svc = get_host_pim_service()
-    res = svc.export_to_apple_notes(title=title, body_markdown=body_md, folder=folder)
+    res = await asyncio.to_thread(svc.export_to_apple_notes, title=title, body_markdown=body_md, folder=folder)
     return web.json_response(res, status=200 if res.get("ok") else 500)
 
 
@@ -117,14 +119,15 @@ async def handle_mac_reminders_export(request: web.Request) -> web.Response:
     due_date = body.get("due_date")
 
     svc = get_host_pim_service()
-    res = svc.export_to_apple_reminders(
+    res = await asyncio.to_thread(
+        svc.export_to_apple_reminders,
         title=title, notes=notes, list_name=list_name, due_date=due_date
     )
     return web.json_response(res, status=200 if res.get("ok") else 500)
 
 
 async def handle_mac_reminders_intake(request: web.Request) -> web.Response:
-    """GET /api/host/reminders/intake — Query reminders from Apple Reminders."""
+    """GET /api/mac/reminders/intake — Query reminders from Apple Reminders."""
     list_name = request.query.get("list")
     limit_str = request.query.get("limit", "25")
     completed_str = request.query.get("completed", "false").lower()
@@ -136,13 +139,13 @@ async def handle_mac_reminders_intake(request: web.Request) -> web.Response:
         limit = 25
 
     svc = get_host_pim_service()
-    res = svc.intake_apple_reminders(list_name=list_name, limit=limit, completed=completed)
+    res = await asyncio.to_thread(svc.intake_apple_reminders, list_name=list_name, limit=limit, completed=completed)
     status = 200 if res.get("ok") else 500
     return web.json_response(res, status=status)
 
 
 async def handle_mac_notes_intake(request: web.Request) -> web.Response:
-    """GET /api/host/notes/intake — Query notes from Apple Notes."""
+    """GET /api/mac/notes/intake — Query notes from Apple Notes."""
     folder = request.query.get("folder")
     limit_str = request.query.get("limit", "15")
     search = request.query.get("search")
@@ -153,7 +156,7 @@ async def handle_mac_notes_intake(request: web.Request) -> web.Response:
         limit = 15
 
     svc = get_host_pim_service()
-    res = svc.intake_apple_notes(folder=folder, limit=limit, search=search)
+    res = await asyncio.to_thread(svc.intake_apple_notes, folder=folder, limit=limit, search=search)
     status = 200 if res.get("ok") else 500
     return web.json_response(res, status=status)
 
@@ -173,7 +176,7 @@ async def handle_mac_notify(request: web.Request) -> web.Response:
         return web.json_response({"ok": False, "error": "message is required"}, status=400)
 
     svc = get_host_pim_service()
-    res = svc.notify(title=title, message=message, subtitle=subtitle)
+    res = await asyncio.to_thread(svc.notify, title=title, message=message, subtitle=subtitle)
     return web.json_response(res, status=200 if res.get("ok") else 500)
 
 
@@ -191,19 +194,19 @@ async def handle_mac_say(request: web.Request) -> web.Response:
         return web.json_response({"ok": False, "error": "text is required"}, status=400)
 
     svc = get_host_pim_service()
-    res = svc.say(text=text, voice=voice)
+    res = await asyncio.to_thread(svc.say, text=text, voice=voice)
     return web.json_response(res, status=200 if res.get("ok") else 500)
 
 
 async def handle_mac_shortcuts(request: web.Request) -> web.Response:
-    """GET /api/host/shortcuts — List available host shortcuts."""
+    """GET /api/mac/shortcuts — List available host shortcuts."""
     svc = get_host_pim_service()
-    shortcuts = svc.list_shortcuts()
+    shortcuts = await asyncio.to_thread(svc.list_shortcuts)
     return web.json_response({"ok": True, "shortcuts": shortcuts, "count": len(shortcuts)})
 
 
 async def handle_mac_shortcuts_run(request: web.Request) -> web.Response:
-    """POST /api/host/shortcuts/run — Execute a host shortcut."""
+    """POST /api/mac/shortcuts/run — Execute a host shortcut."""
     try:
         body = await request.json()
     except Exception:
@@ -215,12 +218,12 @@ async def handle_mac_shortcuts_run(request: web.Request) -> web.Response:
 
     input_text = body.get("input", "")
     svc = get_host_pim_service()
-    res = svc.run_shortcut(name=name, input_text=input_text)
+    res = await asyncio.to_thread(svc.run_shortcut, name=name, input_text=input_text)
     return web.json_response(res, status=200 if res.get("ok") else 500)
 
 
 async def handle_mac_mail_archive(request: web.Request) -> web.Response:
-    """POST /api/host/mail/archive — Archive an email in Apple Mail."""
+    """POST /api/mac/mail/archive — Archive an email in Apple Mail."""
     try:
         body = await request.json()
     except Exception:
@@ -231,12 +234,12 @@ async def handle_mac_mail_archive(request: web.Request) -> web.Response:
         return web.json_response({"ok": False, "error": "message_id is required"}, status=400)
 
     svc = get_host_pim_service()
-    res = svc.archive_apple_mail(message_id=message_id)
+    res = await asyncio.to_thread(svc.archive_apple_mail, message_id=message_id)
     return web.json_response(res, status=200 if res.get("ok") else 500)
 
 
 async def handle_mac_mail_flag(request: web.Request) -> web.Response:
-    """POST /api/host/mail/flag — Flag an email in Apple Mail."""
+    """POST /api/mac/mail/flag — Flag an email in Apple Mail."""
     try:
         body = await request.json()
     except Exception:
@@ -248,12 +251,12 @@ async def handle_mac_mail_flag(request: web.Request) -> web.Response:
         return web.json_response({"ok": False, "error": "message_id is required"}, status=400)
 
     svc = get_host_pim_service()
-    res = svc.flag_apple_mail(message_id=message_id, flag_index=flag_index)
+    res = await asyncio.to_thread(svc.flag_apple_mail, message_id=message_id, flag_index=flag_index)
     return web.json_response(res, status=200 if res.get("ok") else 500)
 
 
 async def handle_mail_intake(request: web.Request) -> web.Response:
-    """POST /api/host/mail/intake — Intake messages from Apple Mail."""
+    """POST /api/mac/mail/intake — Intake messages from Apple Mail."""
     try:
         body = await request.json() if request.can_read_body else {}
     except Exception:
@@ -263,12 +266,12 @@ async def handle_mail_intake(request: web.Request) -> web.Response:
     unread_only = bool(body.get("unread_only", True))
 
     svc = get_host_pim_service()
-    res = svc.intake_apple_mail(limit=limit, unread_only=unread_only)
+    res = await asyncio.to_thread(svc.intake_apple_mail, limit=limit, unread_only=unread_only)
     return web.json_response(res, status=200 if res.get("ok") else 500)
 
 
 async def handle_imessage_intake(request: web.Request) -> web.Response:
-    """POST /api/host/imessage/intake — Intake recent chats from Apple Messages."""
+    """POST /api/mac/imessage/intake — Intake recent chats from Apple Messages."""
     try:
         body = await request.json() if request.can_read_body else {}
     except Exception:
@@ -277,12 +280,12 @@ async def handle_imessage_intake(request: web.Request) -> web.Response:
     limit = int(body.get("limit", 25))
 
     svc = get_host_pim_service()
-    res = svc.intake_imessage(limit=limit)
+    res = await asyncio.to_thread(svc.intake_imessage, limit=limit)
     return web.json_response(res, status=200 if res.get("ok") else 500)
 
 
 async def handle_reminders_sync_outbound(request: web.Request) -> web.Response:
-    """POST /api/host/reminders/sync-outbound — Export/sync tasks out to Apple Reminders."""
+    """POST /api/mac/reminders/sync-outbound — Export/sync tasks out to Apple Reminders."""
     try:
         body = await request.json()
     except Exception:
@@ -295,36 +298,52 @@ async def handle_reminders_sync_outbound(request: web.Request) -> web.Response:
     default_list = body.get("default_list", "uDos")
 
     svc = get_host_pim_service()
-    res = svc.sync_apple_reminders_outbound(tasks=tasks, default_list=default_list)
+    res = await asyncio.to_thread(svc.sync_apple_reminders_outbound, tasks=tasks, default_list=default_list)
     return web.json_response(res, status=200 if res.get("ok") else 500)
 
 
 async def handle_sync_status(request: web.Request) -> web.Response:
-    """GET /api/host/sync/status — Aggregate sync status for Apple PIM, Drive, BitChat mesh."""
+    """GET /api/mac/sync/status — Aggregate sync status for Apple PIM, Drive, BitChat mesh."""
     svc = get_host_pim_service()
-    res = svc.get_sync_status()
+    res = await asyncio.to_thread(svc.get_sync_status)
     return web.json_response(res)
 
 
-def register_host_routes(app: web.Application) -> None:
-    """Register all host PIM and automation routes."""
-    app.router.add_get("/api/mac/capabilities", handle_mac_capabilities)
+@web.middleware
+async def restrict_mac_routes(request: web.Request, handler):
+    if request.path.startswith("/api/mac/"):
+        origin = request.headers.get("Origin")
+        host = urlsplit(f"//{request.host}").hostname
+        loopback = {"127.0.0.1", "::1", "localhost"}
+        if request.remote not in loopback or host not in loopback:
+            raise web.HTTPForbidden()
+        if origin is not None and origin != f"{request.scheme}://{request.host}":
+            raise web.HTTPForbidden()
+    return await handler(request)
+
+
+def register_mac_routes(app: web.Application) -> None:
+    """Register native routes on macOS."""
+    if not get_host_pim_service().is_macos():
+        return
+    app.middlewares.append(restrict_mac_routes)
+    app.router.add_get("/api/mac/capabilities", handle_mac_capabilities, name="ucore-mac-capabilities")
     app.router.add_get("/api/mac/safari/active", handle_mac_safari_active)
     app.router.add_post("/api/mac/safari/intake", handle_mac_safari_intake)
     app.router.add_post("/api/mac/notes/export", handle_mac_notes_export)
-    app.router.add_get("/api/host/notes/intake", handle_mac_notes_intake)
+    app.router.add_get("/api/mac/notes/intake", handle_mac_notes_intake)
     app.router.add_post("/api/mac/reminders/export", handle_mac_reminders_export)
-    app.router.add_get("/api/host/reminders/intake", handle_mac_reminders_intake)
-    app.router.add_post("/api/host/reminders/sync-outbound", handle_reminders_sync_outbound)
+    app.router.add_get("/api/mac/reminders/intake", handle_mac_reminders_intake)
+    app.router.add_post("/api/mac/reminders/sync-outbound", handle_reminders_sync_outbound)
     app.router.add_post("/api/mac/notify", handle_mac_notify)
     app.router.add_post("/api/mac/say", handle_mac_say)
-    app.router.add_get("/api/host/shortcuts", handle_mac_shortcuts)
-    app.router.add_post("/api/host/shortcuts/run", handle_mac_shortcuts_run)
-    app.router.add_post("/api/host/mail/archive", handle_mac_mail_archive)
-    app.router.add_post("/api/host/mail/flag", handle_mac_mail_flag)
-    app.router.add_post("/api/host/mail/intake", handle_mail_intake)
-    app.router.add_post("/api/host/imessage/intake", handle_imessage_intake)
-    app.router.add_get("/api/host/sync/status", handle_sync_status)
+    app.router.add_get("/api/mac/shortcuts", handle_mac_shortcuts)
+    app.router.add_post("/api/mac/shortcuts/run", handle_mac_shortcuts_run)
+    app.router.add_post("/api/mac/mail/archive", handle_mac_mail_archive)
+    app.router.add_post("/api/mac/mail/flag", handle_mac_mail_flag)
+    app.router.add_post("/api/mac/mail/intake", handle_mail_intake)
+    app.router.add_post("/api/mac/imessage/intake", handle_imessage_intake)
+    app.router.add_get("/api/mac/sync/status", handle_sync_status)
     log.info("Host PIM routes registered: capabilities, safari, notes, reminders, notify, say, shortcuts, mail, imessage, sync-status")
 
 

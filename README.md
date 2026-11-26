@@ -37,13 +37,22 @@ live here.
 
 ## Installation
 
-As a uCore extension, uCoreMac is loaded dynamically through uCore's extension
-registry. It is optional — uCore operates fully without it.
+uCore discovers this checkout through `UCORE_EXTENSION_MANIFEST_PATHS` or
+through a manifest link at
+`UDOS_HOME/extensions/ucore-mac/ucore-extension.json`. Resolve `UDOS_HOME` from
+uCore settings. Point the link at this repository's `ucore-extension.json`
+and restart the existing uCore service. The extension uses uCore's Python
+environment and lifecycle.
 
-```bash
-# From the uCore host, extensions are discovered via the extension registry.
-# uCoreMac registers /api/mac/* routes when loaded.
-```
+On the development Mac, verify `GET /api/health`,
+`GET /api/mac/capabilities` and `GET /api/host/capabilities` on port 8484.
+The Mac API is available through localhost. macOS may request Automation
+permission when an Apple app is first used. The Shortcuts capture pilot
+depends on uFlow's durable run contract and profile-scoped admission.
+
+To disable the extension, remove its discovery link or environment entry and
+restart uCore. The existing uCore host API continues to use its built-in
+service. The extension creates no independent service or data store.
 
 ## Platform Symmetry
 
