@@ -11,6 +11,9 @@ from .file_monitor import FileMonitor, configured_roots
 
 log = logging.getLogger(__name__)
 
+SCAN_SECONDS = 60
+SHUTDOWN_SECONDS = 5
+
 
 def register_monitor(app: web.Application) -> None:
     owner = os.environ.get("UCORE_MAC_MONITOR_PROFILE", "").strip()
@@ -40,14 +43,24 @@ def register_monitor(app: web.Application) -> None:
                     except Exception:
                         log.warning("Mac file monitor scan could not be recorded", exc_info=True)
                     try:
-                        await asyncio.wait_for(stop.wait(), timeout=60)
+                        await asyncio.wait_for(stop.wait(), timeout=SCAN_SECONDS)
                     except asyncio.TimeoutError:
                         pass
 
             task = asyncio.create_task(observe())
             yield
             stop.set()
-            await task
+            try:
+                await asyncio.wait_for(task, timeout=SHUTDOWN_SECONDS)
+            except asyncio.TimeoutError:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+                log.warning(
+                    "Mac file monitor scan did not stop within %s seconds", SHUTDOWN_SECONDS
+                )
 
         app.cleanup_ctx.append(lifecycle)
 
