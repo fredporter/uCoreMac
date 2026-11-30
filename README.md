@@ -82,3 +82,23 @@ The uCore service samples file metadata once a minute.
 the owner over the local connection. Clearing the environment variables and
 restarting stops observation. Historical metadata stays in the uCore data
 directory under `mac-file-monitor`.
+## Apple Intelligence summary helper
+
+uCoreMac owns the on-device Swift helper used by uFlow's
+`summarise_excerpt` workflow step. Build it with a macOS SDK that includes
+Foundation Models. Run the following from the uCoreMac checkout, with
+`UDOS_HOME` set to the active uDOS runtime path.
+
+```sh
+: "${UDOS_HOME:?Set UDOS_HOME to the active runtime path}"
+mkdir -p "$UDOS_HOME/tools"
+xcrun swiftc -parse-as-library udos_mac/AppleSummary.swift \
+  -o "$UDOS_HOME/tools/udos-apple-summary"
+```
+
+Set `UCORE_APPLE_SUMMARY_HELPER` to the resulting absolute executable path in
+the uCore service environment. An active host owner can select
+`provider: apple_on_device` in a uFlow summary step. The helper accepts a
+bounded UTF-8 excerpt over standard input and returns the on-device draft on
+standard output. Its only persistent cost is the compiled binary. Disable
+affected schedules and withdraw the service setting before retiring it.
