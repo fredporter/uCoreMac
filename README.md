@@ -69,3 +69,16 @@ uCore and open Snackbar. Enter the relative file path to intake it to the
 User Vault, or publish a versioned Markdown companion into the synced folder.
 macOS handles iCloud sync. Install LibreOffice for iWork import, or export
 Pages, Numbers, and Keynote files to text, CSV, and PowerPoint in iWork first.
+
+## Working folder monitor
+
+Set `UCORE_MAC_MONITOR_PROFILE` to the owning local profile ID and
+`UCORE_MAC_MONITOR_ROOTS` to a JSON object of named absolute folder paths.
+Choose only working folders the profile is allowed to observe. Avoid
+overlapping roots, and use exported files for app-private notes.
+
+The uCore service samples file metadata once a minute.
+`GET /api/mac/files/monitor` reports observations and allocated bytes to
+the owner over the local connection. Clearing the environment variables and
+restarting stops observation. Historical metadata stays in the uCore data
+directory under `mac-file-monitor`.

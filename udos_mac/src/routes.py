@@ -327,7 +327,10 @@ def register_mac_routes(app: web.Application) -> None:
     if not get_host_pim_service().is_macos():
         return
     app.middlewares.append(restrict_mac_routes)
+    from udos_mac.src.file_monitor_routes import register_monitor
     from udos_mac.src.office import cloud_handoff_root, office_converter
+
+    register_monitor(app)
 
     app["office_converter"] = office_converter
     app["office_handoff"] = ("iCloud Drive", cloud_handoff_root)
