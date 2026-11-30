@@ -327,6 +327,10 @@ def register_mac_routes(app: web.Application) -> None:
     if not get_host_pim_service().is_macos():
         return
     app.middlewares.append(restrict_mac_routes)
+    from udos_mac.src.office import cloud_handoff_root, office_converter
+
+    app["office_converter"] = office_converter
+    app["office_handoff"] = ("iCloud Drive", cloud_handoff_root)
     app.router.add_get("/api/mac/capabilities", handle_mac_capabilities, name="ucore-mac-capabilities")
     app.router.add_get("/api/mac/safari/active", handle_mac_safari_active)
     app.router.add_post("/api/mac/safari/intake", handle_mac_safari_intake)

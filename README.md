@@ -60,3 +60,12 @@ service. The extension creates no independent service or data store.
 |----------|-----------------|-------|
 | macOS | `uCoreMac` | Apple PIM, Shortcuts, Apple Intelligence |
 | Linux | `uCoreLin` | Zen/Firefox, notify-send, spd-say, desktop integration |
+
+## iCloud Drive handoff
+
+Set `UCORE_ICLOUD_HANDOFF_ROOT` in the uCore host service environment to
+a dedicated, locally available folder inside Finder’s iCloud Drive. Restart
+uCore and open Snackbar. Enter the relative file path to intake it to the
+User Vault, or publish a versioned Markdown companion into the synced folder.
+macOS handles iCloud sync. Install LibreOffice for iWork import, or export
+Pages, Numbers, and Keynote files to text, CSV, and PowerPoint in iWork first.
