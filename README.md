@@ -59,7 +59,7 @@ service. The extension creates no independent service or data store.
 | Platform | Addon Repository | Scope |
 |----------|-----------------|-------|
 | macOS | `uCoreMac` | Apple PIM, Shortcuts, Apple Intelligence |
-| Linux | `uCoreLin` | Zen/Firefox, notify-send, spd-say, desktop integration |
+| Linux | `uCoreLinux` | Zen/Firefox, notify-send, spd-say, desktop integration |
 
 ## iCloud Drive handoff
 
