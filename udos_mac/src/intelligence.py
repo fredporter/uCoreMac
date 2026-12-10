@@ -66,6 +66,12 @@ class AppleIntelligenceBridge:
         Does not write anything. Returns a request the user must approve
         before submission.
         """
+        if not text or not text.strip():
+            raise ValueError("Capture text is required")
+        if not destination or not destination.strip():
+            raise ValueError("Capture destination is required")
+        if not profile_id or not profile_id.strip():
+            raise ValueError("Capture profile is required")
         if len(text) > 4096:
             raise ValueError("Capture text exceeds 4096 character limit")
 
@@ -137,6 +143,10 @@ class AppleIntelligenceBridge:
         request = self._pending.get(request_id)
         if request is None:
             raise KeyError(f"Unknown capture request: {request_id}")
+        if request.status != "pending_review":
+            raise ValueError(
+                f"Capture request {request_id} is not pending review (status: {request.status})"
+            )
         request.status = "rejected"
         log.info("Capture %s rejected: %s", request_id, reason)
         return request

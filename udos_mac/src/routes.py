@@ -246,7 +246,10 @@ async def handle_mac_mail_flag(request: web.Request) -> web.Response:
         return web.json_response({"ok": False, "error": "Invalid JSON body"}, status=400)
 
     message_id = body.get("message_id", "").strip()
-    flag_index = int(body.get("flag_index", 0))
+    try:
+        flag_index = int(body.get("flag_index", 0))
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": "flag_index must be an integer"}, status=400)
     if not message_id:
         return web.json_response({"ok": False, "error": "message_id is required"}, status=400)
 
@@ -262,7 +265,10 @@ async def handle_mail_intake(request: web.Request) -> web.Response:
     except Exception:
         body = {}
 
-    limit = int(body.get("limit", 25))
+    try:
+        limit = int(body.get("limit", 25))
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": "limit must be an integer"}, status=400)
     unread_only = bool(body.get("unread_only", True))
 
     svc = get_host_pim_service()
@@ -277,7 +283,10 @@ async def handle_imessage_intake(request: web.Request) -> web.Response:
     except Exception:
         body = {}
 
-    limit = int(body.get("limit", 25))
+    try:
+        limit = int(body.get("limit", 25))
+    except (TypeError, ValueError):
+        return web.json_response({"ok": False, "error": "limit must be an integer"}, status=400)
 
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.intake_imessage, limit=limit)

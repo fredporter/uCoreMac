@@ -13,6 +13,7 @@ on explicit user invocation.
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import logging
@@ -252,7 +253,7 @@ class HostPIMService:
         title = tab_info.get("title", "") or "Web Page"
 
         card = {
-            "id": f"card_safari_{hash(url) & 0xFFFFFFFF:08x}",
+            "id": f"card_safari_{hashlib.sha256(url.encode()).hexdigest()[:8]}",
             "title": title,
             "url": url,
             "notes": notes,
@@ -838,7 +839,7 @@ class HostPIMService:
         host_native = caps.get("host_native", {})
 
         # Google Drive status
-        vault_path = Path.home() / "Vault"
+        vault_path = Path.home() / "Documents" / "Vault"
         gdrive_configured = vault_path.exists() and (
             (vault_path / ".sync").exists() or (vault_path / "GoogleDrive").exists()
         )

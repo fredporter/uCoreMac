@@ -84,6 +84,12 @@ class SafariTests(unittest.TestCase):
         self.assertEqual(res["card"]["source"], "safari")
         self.assertEqual(res["card"]["notes"], "n")
         self.assertTrue(res["card"]["id"].startswith("card_safari_"))
+        # CP2: id is stable for a given URL (sha256, not hash()).
+        import hashlib
+        expected = hashlib.sha256(b"https://example.com/a").hexdigest()[:8]
+        self.assertEqual(res["card"]["id"], f"card_safari_{expected}")
+        again = macos_service(runner).intake_safari_to_research()
+        self.assertEqual(again["card"]["id"], res["card"]["id"])
 
     def test_intake_propagates_failure(self):
         runner = FakeRunner(default=json.dumps(
@@ -315,7 +321,7 @@ class ProbeAndSyncTests(unittest.TestCase):
              mock.patch.object(service_module.shutil, "which", return_value=None):
             status = svc.get_sync_status()
         self.assertTrue(status["ok"])
-        self.assertTrue(status["google_drive"]["vault_path"].endswith("/Vault"))
+        self.assertTrue(status["google_drive"]["vault_path"].endswith("/Documents/Vault"))
         self.assertTrue(status["bitchat_mesh"]["active"])
         self.assertTrue(status["apple_sync"]["reminders"]["bidirectional"])
 

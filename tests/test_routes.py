@@ -180,12 +180,7 @@ class RouteValidationTests(AioHTTPTestCase):
 
 
 class UnguardedIntDefectTests(AioHTTPTestCase):
-    """Characterize the unguarded int() defect (routes.py flag_index/limit).
-
-    These assert the *current* propagating ValueError (surfacing as a
-    non-JSON 500 through aiohttp). When CP2 fixes int parsing to return
-    JSON 400, update these expectations in the same commit.
-    """
+    """CP2 fix: bad int fields now return JSON 400 (was non-JSON 500)."""
 
     async def get_application(self):
         self.routes.set_host_pim_service(self.svc)  # type: ignore[arg-type]
@@ -203,40 +198,23 @@ class UnguardedIntDefectTests(AioHTTPTestCase):
         await super().tearDownAsync()
 
     @unittest_run_loop
-    async def test_mail_flag_bad_flag_index_non_json_500(self):
+    async def test_mail_flag_bad_flag_index_json_400(self):
         resp = await self.client.post("/api/mac/mail/flag",
                                       json={"message_id": "m", "flag_index": "banana"})
-        self.assertEqual(resp.status, 500)
-        # Non-JSON body proves the ValueError escaped the handler (defect).
-        with self.assertRaises(Exception):
-            await resp.json()
+        self.assertEqual(resp.status, 400)
+        self.assertFalse((await resp.json())["ok"])
 
     @unittest_run_loop
-    async def test_mail_intake_bad_limit_non_json_500(self):
+    async def test_mail_intake_bad_limit_json_400(self):
         resp = await self.client.post("/api/mac/mail/intake", json={"limit": "banana"})
-        self.assertEqual(resp.status, 500)
-        with self.assertRaises(Exception):
-            await resp.json()
+        self.assertEqual(resp.status, 400)
+        self.assertFalse((await resp.json())["ok"])
 
     @unittest_run_loop
-    async def test_imessage_intake_bad_limit_non_json_500(self):
+    async def test_imessage_intake_bad_limit_json_400(self):
         resp = await self.client.post("/api/mac/imessage/intake", json={"limit": "banana"})
-        self.assertEqual(resp.status, 500)
-        with self.assertRaises(Exception):
-            await resp.json()
-    # Characterization helper: direct handler call raises ValueError.
-    def test_handlers_raise_value_error_directly(self):
-        routes = importlib.import_module("udos_mac.src.routes")
-        routes.set_host_pim_service(StubService())  # type: ignore[arg-type]
-
-        class Req:
-            can_read_body = True
-            async def json(self):
-                return {"message_id": "m", "flag_index": "banana"}
-
-        with self.assertRaises(ValueError):
-            asyncio.run(routes.handle_mac_mail_flag(Req()))  # type: ignore[arg-type]
-        routes.set_host_pim_service(None)
+        self.assertEqual(resp.status, 400)
+        self.assertFalse((await resp.json())["ok"])
 
 
 class MonitorProfileRoutingTests(AioHTTPTestCase):
