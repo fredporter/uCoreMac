@@ -16,9 +16,43 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from udos_mac.src.service import HostPIMService
+from udos_mac.src.service import (
+    ERROR_INVALID_INPUT,
+    ERROR_PERMISSION_DENIED,
+    ERROR_UNAVAILABLE,
+    HostPIMService,
+    annotate_error,
+    classify_host_error,
+)
 
 log = logging.getLogger("udos_mac.api")
+
+_ERROR_STATUS = {
+    ERROR_PERMISSION_DENIED: 403,
+    ERROR_UNAVAILABLE: 503,
+    ERROR_INVALID_INPUT: 400,
+}
+
+
+def _error_code_for(result) -> str:
+    if not isinstance(result, dict):
+        return ""
+    return str(result.get("error_code") or classify_host_error(result.get("error")))
+
+
+def _status_for(result) -> int:
+    """Map a service result to a typed HTTP status (1a60d decision 5).
+
+    ok -> 200; permission_denied -> 403; unavailable -> 503;
+    invalid_input -> 400; any other failure -> 500 (unchanged).
+    """
+    if isinstance(result, dict) and result.get("ok"):
+        return 200
+    return _ERROR_STATUS.get(_error_code_for(result), 500)
+
+
+def _respond(result) -> web.Response:
+    return web.json_response(annotate_error(result), status=_status_for(result))
 
 _pim_service: HostPIMService | None = None
 
@@ -46,7 +80,17 @@ async def handle_mac_safari_active(request: web.Request) -> web.Response:
     """GET /api/mac/safari/active — Query the URL and title of Safari's active tab."""
     svc = get_host_pim_service()
     data = await asyncio.to_thread(svc.get_active_safari_tab)
-    status = 200 if data.get("ok") else (200 if not data.get("running") else 500)
+    data = annotate_error(data)
+    if data.get("ok"):
+        status = 200
+    elif _error_code_for(data) == ERROR_PERMISSION_DENIED:
+        status = 403
+    elif not data.get("running"):
+        # Not-running is a normal idle state (never launches Safari): 200,
+        # unless the failure is a permission denial (typed 403 above).
+        status = 200
+    else:
+        status = _status_for(data)
     return web.json_response(data, status=status)
 
 
@@ -60,9 +104,12 @@ async def handle_mac_safari_intake(request: web.Request) -> web.Response:
     notes = body.get("notes", "")
     svc = get_host_pim_service()
     result = await asyncio.to_thread(svc.intake_safari_to_research, notes=notes)
+    result = annotate_error(result)
 
     if not result.get("ok"):
-        return web.json_response(result, status=400)
+        code = _error_code_for(result)
+        status = 403 if code == ERROR_PERMISSION_DENIED else 400
+        return web.json_response(result, status=status)
 
     # Optionally ingest into feed if available
     try:
@@ -100,7 +147,7 @@ async def handle_mac_notes_export(request: web.Request) -> web.Response:
 
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.export_to_apple_notes, title=title, body_markdown=body_md, folder=folder)
-    return web.json_response(res, status=200 if res.get("ok") else 500)
+    return _respond(res)
 
 
 async def handle_mac_reminders_export(request: web.Request) -> web.Response:
@@ -123,7 +170,7 @@ async def handle_mac_reminders_export(request: web.Request) -> web.Response:
         svc.export_to_apple_reminders,
         title=title, notes=notes, list_name=list_name, due_date=due_date
     )
-    return web.json_response(res, status=200 if res.get("ok") else 500)
+    return _respond(res)
 
 
 async def handle_mac_reminders_intake(request: web.Request) -> web.Response:
@@ -140,8 +187,7 @@ async def handle_mac_reminders_intake(request: web.Request) -> web.Response:
 
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.intake_apple_reminders, list_name=list_name, limit=limit, completed=completed)
-    status = 200 if res.get("ok") else 500
-    return web.json_response(res, status=status)
+    return _respond(res)
 
 
 async def handle_mac_notes_intake(request: web.Request) -> web.Response:
@@ -157,8 +203,7 @@ async def handle_mac_notes_intake(request: web.Request) -> web.Response:
 
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.intake_apple_notes, folder=folder, limit=limit, search=search)
-    status = 200 if res.get("ok") else 500
-    return web.json_response(res, status=status)
+    return _respond(res)
 
 
 async def handle_mac_notify(request: web.Request) -> web.Response:
@@ -177,7 +222,7 @@ async def handle_mac_notify(request: web.Request) -> web.Response:
 
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.notify, title=title, message=message, subtitle=subtitle)
-    return web.json_response(res, status=200 if res.get("ok") else 500)
+    return _respond(res)
 
 
 async def handle_mac_say(request: web.Request) -> web.Response:
@@ -195,7 +240,7 @@ async def handle_mac_say(request: web.Request) -> web.Response:
 
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.say, text=text, voice=voice)
-    return web.json_response(res, status=200 if res.get("ok") else 500)
+    return _respond(res)
 
 
 async def handle_mac_shortcuts(request: web.Request) -> web.Response:
@@ -219,7 +264,7 @@ async def handle_mac_shortcuts_run(request: web.Request) -> web.Response:
     input_text = body.get("input", "")
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.run_shortcut, name=name, input_text=input_text)
-    return web.json_response(res, status=200 if res.get("ok") else 500)
+    return _respond(res)
 
 
 async def handle_mac_mail_archive(request: web.Request) -> web.Response:
@@ -235,7 +280,7 @@ async def handle_mac_mail_archive(request: web.Request) -> web.Response:
 
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.archive_apple_mail, message_id=message_id)
-    return web.json_response(res, status=200 if res.get("ok") else 500)
+    return _respond(res)
 
 
 async def handle_mac_mail_flag(request: web.Request) -> web.Response:
@@ -255,7 +300,7 @@ async def handle_mac_mail_flag(request: web.Request) -> web.Response:
 
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.flag_apple_mail, message_id=message_id, flag_index=flag_index)
-    return web.json_response(res, status=200 if res.get("ok") else 500)
+    return _respond(res)
 
 
 async def handle_mail_intake(request: web.Request) -> web.Response:
@@ -273,7 +318,7 @@ async def handle_mail_intake(request: web.Request) -> web.Response:
 
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.intake_apple_mail, limit=limit, unread_only=unread_only)
-    return web.json_response(res, status=200 if res.get("ok") else 500)
+    return _respond(res)
 
 
 async def handle_imessage_intake(request: web.Request) -> web.Response:
@@ -290,7 +335,7 @@ async def handle_imessage_intake(request: web.Request) -> web.Response:
 
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.intake_imessage, limit=limit)
-    return web.json_response(res, status=200 if res.get("ok") else 500)
+    return _respond(res)
 
 
 async def handle_reminders_sync_outbound(request: web.Request) -> web.Response:
@@ -308,7 +353,7 @@ async def handle_reminders_sync_outbound(request: web.Request) -> web.Response:
 
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.sync_apple_reminders_outbound, tasks=tasks, default_list=default_list)
-    return web.json_response(res, status=200 if res.get("ok") else 500)
+    return _respond(res)
 
 
 async def handle_sync_status(request: web.Request) -> web.Response:

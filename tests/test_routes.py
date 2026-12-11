@@ -138,6 +138,49 @@ class RouteValidationTests(AioHTTPTestCase):
         self.assertEqual(resp.status, 500)
 
     @unittest_run_loop
+    async def test_permission_denied_maps_to_403_typed(self):
+        # 1a60d decision 5: typed 403 + error_code, replacing generic 500.
+        self._set("export_to_apple_notes",
+                  {"ok": False, "error": "Not authorized to send Apple events (-1743)"})
+        resp = await self.client.post("/api/mac/notes/export",
+                                      json={"title": "t", "body": "b"})
+        self.assertEqual(resp.status, 403)
+        body = await resp.json()
+        self.assertEqual(body["error_code"], "permission_denied")
+
+    @unittest_run_loop
+    async def test_unavailable_maps_to_503_typed(self):
+        self._set("export_to_apple_notes",
+                  {"ok": False, "error": "Apple Notes is only supported on macOS"})
+        resp = await self.client.post("/api/mac/notes/export",
+                                      json={"title": "t", "body": "b"})
+        self.assertEqual(resp.status, 503)
+        self.assertEqual((await resp.json())["error_code"], "unavailable")
+
+    @unittest_run_loop
+    async def test_invalid_input_maps_to_400_typed(self):
+        self._set("say", {"ok": False, "error": "text exceeds 500 characters",
+                          "error_code": "invalid_input"})
+        resp = await self.client.post("/api/mac/say", json={"text": "x" * 600})
+        self.assertEqual(resp.status, 400)
+        self.assertEqual((await resp.json())["error_code"], "invalid_input")
+
+    @unittest_run_loop
+    async def test_safari_intake_permission_denied_403(self):
+        self._set("intake_safari_to_research",
+                  {"ok": False, "error": "Not authorized (-1743)"})
+        resp = await self.client.post("/api/mac/safari/intake", json={})
+        self.assertEqual(resp.status, 403)
+
+    @unittest_run_loop
+    async def test_safari_active_permission_denied_403(self):
+        self._set("get_active_safari_tab",
+                  {"ok": False, "running": False, "error": "Not authorized (-1743)"})
+        resp = await self.client.get("/api/mac/safari/active")
+        self.assertEqual(resp.status, 403)
+        self.assertEqual((await resp.json())["error_code"], "permission_denied")
+
+    @unittest_run_loop
     async def test_service_success_200(self):
         resp = await self.client.post("/api/mac/notes/export",
                                       json={"title": "t", "body": "b"})
