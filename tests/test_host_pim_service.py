@@ -303,7 +303,9 @@ class ProbeAndSyncTests(unittest.TestCase):
             report = svc.probe_capabilities()
         self.assertTrue(report["capabilities"]["browser_intake"])
         self.assertTrue(report["capabilities"]["shortcuts"])
-        self.assertNotIn("messages", report["capabilities"])
+        # 1a60d CP2: messages capability added (was pinned absent pre-fix).
+        self.assertTrue(report["capabilities"]["messages"])
+        self.assertTrue(report["capabilities"]["messages_intake"])
         self.assertIn("messages", report["host_native"])
 
     def test_probe_capabilities_app_unavailable(self):
@@ -324,6 +326,83 @@ class ProbeAndSyncTests(unittest.TestCase):
         self.assertTrue(status["google_drive"]["vault_path"].endswith("/Documents/Vault"))
         self.assertTrue(status["bitchat_mesh"]["active"])
         self.assertTrue(status["apple_sync"]["reminders"]["bidirectional"])
+
+
+class TypedErrorAndBoundsTests(unittest.TestCase):
+    """1a60d CP2: typed error_code + bounded execution (subtasks 3-4)."""
+
+    def test_classify_permission_denied(self):
+        self.assertEqual(
+            service_module.classify_host_error("Not authorized to send Apple events (-1743)"),
+            "permission_denied",
+        )
+
+    def test_classify_unavailable(self):
+        self.assertEqual(
+            service_module.classify_host_error("Safari is not currently running"),
+            "unavailable",
+        )
+
+    def test_classify_generic(self):
+        self.assertEqual(service_module.classify_host_error("boom"), "error")
+
+    def test_annotate_error_adds_code_preserving_shape(self):
+        out = service_module.annotate_error({"ok": False, "error": "x (-1743)", "items": []})
+        self.assertEqual(out["error_code"], "permission_denied")
+        self.assertEqual(out["items"], [])
+        ok = service_module.annotate_error({"ok": True})
+        self.assertNotIn("error_code", ok)
+
+    def test_all_surfaces_permission_code_via_annotate(self):
+        svc = macos_service(FakeRunner(default=PERMISSION))
+        cases = [
+            svc.export_to_apple_notes("t", "b"),
+            svc.export_to_apple_reminders("t"),
+            svc.intake_apple_notes(),
+            svc.intake_apple_reminders(),
+            svc.archive_apple_mail("m"),
+            svc.flag_apple_mail("m"),
+            svc.intake_apple_mail(),
+            svc.intake_imessage(),
+            svc.notify("t", "m"),
+        ]
+        for res in cases:
+            self.assertFalse(res["ok"])
+            self.assertEqual(
+                service_module.annotate_error(res)["error_code"], "permission_denied")
+
+    def test_say_oversize_rejected_without_runner(self):
+        runner = FakeRunner(default="")
+        res = macos_service(runner).say("x" * 10000)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["error_code"], "invalid_input")
+        self.assertEqual(runner.calls, [])
+
+    def test_notify_oversize_rejected_without_runner(self):
+        runner = FakeRunner(default="")
+        res = macos_service(runner).notify("t" * 5000, "m")
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["error_code"], "invalid_input")
+        res2 = macos_service(runner).notify("t", "m" * 5000)
+        self.assertEqual(res2["error_code"], "invalid_input")
+        self.assertEqual(runner.calls, [])
+
+    def test_run_shortcut_oversize_input_rejected(self):
+        runner = FakeRunner(default="done")
+        svc = macos_service(runner)
+        with mock.patch.object(service_module.shutil, "which", return_value="/usr/bin/shortcuts"):
+            res = svc.run_shortcut("Alpha", "y" * 20000)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["error_code"], "invalid_input")
+        self.assertEqual(runner.calls, [])
+
+    def test_run_shortcut_output_truncated(self):
+        svc = macos_service(FakeRunner(default="z" * 20000))
+        with mock.patch.object(service_module.shutil, "which", return_value="/usr/bin/shortcuts"):
+            res = svc.run_shortcut("Alpha")
+        self.assertTrue(res["ok"])
+        self.assertEqual(len(res["output"]), service_module.SHORTCUT_OUTPUT_LIMIT)
+        self.assertTrue(res["output_truncated"])
 
 
 class NonMacosTests(unittest.TestCase):

@@ -44,6 +44,67 @@ def _default_runner(cmd: list[str], timeout: float = 10.0, input_data: Optional[
     return proc.stdout.strip()
 
 
+ERROR_PERMISSION_DENIED = "permission_denied"
+ERROR_UNAVAILABLE = "unavailable"
+ERROR_INVALID_INPUT = "invalid_input"
+
+SAY_TEXT_LIMIT = 500
+NOTIFY_TITLE_LIMIT = 200
+NOTIFY_MESSAGE_LIMIT = 1000
+SHORTCUT_INPUT_LIMIT = 4096
+SHORTCUT_OUTPUT_LIMIT = 8192
+
+_PERMISSION_MARKERS = (
+    "-1743",
+    "not authorized",
+    "permission denied",
+    "not allowed",
+    "authorization was denied",
+    "apple events",
+)
+_UNAVAILABLE_MARKERS = (
+    "not found",
+    "no such file",
+    "not running",
+    "not currently running",
+    "not available",
+    "no application",
+    "cannot be found",
+    "can't be found",
+    "timed out",
+    "timeout",
+    "only supported on macos",
+    "not supported",
+    "exited with code 127",
+)
+
+
+def classify_host_error(error: Any) -> str:
+    """Map a raw host/AppleScript error string to a typed error_code."""
+    text = str(error or "").lower()
+    if any(marker in text for marker in _PERMISSION_MARKERS):
+        return ERROR_PERMISSION_DENIED
+    if any(marker in text for marker in _UNAVAILABLE_MARKERS):
+        return ERROR_UNAVAILABLE
+    return "error"
+
+
+def annotate_error(result: Dict[str, Any]) -> Dict[str, Any]:
+    """Attach a typed ``error_code`` to a failed service result, if absent."""
+    if (
+        isinstance(result, dict)
+        and result.get("ok") is False
+        and "error" in result
+        and "error_code" not in result
+    ):
+        return {**result, "error_code": classify_host_error(result.get("error"))}
+    return result
+
+
+def _invalid_input(message: str) -> Dict[str, Any]:
+    return {"ok": False, "error": message, "error_code": ERROR_INVALID_INPUT}
+
+
 def markdown_to_html(markdown_text: str) -> str:
     """Convert standard markdown text to clean HTML suitable for Apple Notes / email."""
     lines = markdown_text.splitlines()
@@ -162,6 +223,8 @@ class HostPIMService:
                 "reminders_export": app_status.get("reminders", {}).get("available", False),
                 "reminders_intake": app_status.get("reminders", {}).get("available", False),
                 "mail_bridge": app_status.get("mail", {}).get("available", False),
+                "messages": app_status.get("messages", {}).get("available", False),
+                "messages_intake": app_status.get("messages", {}).get("available", False),
                 "shortcuts": has_shortcuts,
                 "notifications": has_osascript,
                 "speech_tts": shutil.which("say") is not None,
@@ -182,6 +245,8 @@ class HostPIMService:
                 "reminders_export": False,
                 "reminders_intake": False,
                 "mail_bridge": False,
+                "messages": False,
+                "messages_intake": False,
                 "shortcuts": False,
                 "notifications": shutil.which("notify-send") is not None,
                 "speech_tts": shutil.which("spd-say") is not None,
@@ -519,6 +584,10 @@ class HostPIMService:
 
     def notify(self, title: str, message: str, subtitle: str = "") -> Dict[str, Any]:
         """Display a native desktop notification."""
+        if len(title) > NOTIFY_TITLE_LIMIT:
+            return _invalid_input(f"title exceeds {NOTIFY_TITLE_LIMIT} characters")
+        if len(message) > NOTIFY_MESSAGE_LIMIT:
+            return _invalid_input(f"message exceeds {NOTIFY_MESSAGE_LIMIT} characters")
         if self.is_macos():
             safe_msg = message.replace("\\", "\\\\").replace('"', '\\"')
             safe_title = title.replace("\\", "\\\\").replace('"', '\\"')
@@ -542,6 +611,8 @@ class HostPIMService:
 
     def say(self, text: str, voice: Optional[str] = None) -> Dict[str, Any]:
         """Synthesize speech on the host OS."""
+        if len(text) > SAY_TEXT_LIMIT:
+            return _invalid_input(f"text exceeds {SAY_TEXT_LIMIT} characters")
         if self.is_macos() and shutil.which("say"):
             cmd = ["say"]
             if voice:
@@ -573,6 +644,11 @@ class HostPIMService:
 
     def run_shortcut(self, name: str, input_text: str = "") -> Dict[str, Any]:
         """Execute a macOS shortcut with optional input text."""
+        if len(input_text or "") > SHORTCUT_INPUT_LIMIT:
+            return {
+                **_invalid_input(f"input exceeds {SHORTCUT_INPUT_LIMIT} characters"),
+                "shortcut": name,
+            }
         if not self.is_macos() or not shutil.which("shortcuts"):
             return {
                 "ok": False,
@@ -587,7 +663,8 @@ class HostPIMService:
             return {
                 "ok": True,
                 "shortcut": name,
-                "output": out,
+                "output": (out or "")[:SHORTCUT_OUTPUT_LIMIT],
+                "output_truncated": len(out or "") > SHORTCUT_OUTPUT_LIMIT,
             }
         except Exception as exc:
             log.warning("Running shortcut '%s' failed: %s", name, exc)
