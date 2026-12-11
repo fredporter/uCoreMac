@@ -44,7 +44,12 @@ live here.
 │   ├── test_file_monitor.py
 │   ├── test_host_pim_service.py    # Fake-runner PIM characterization
 │   ├── test_extension_lifecycle.py # Manifest, Darwin guard, loopback, disablement
-│   └── test_routes.py              # Route status table + monitor profile routing
+│   ├── test_routes.py              # Route status table + monitor profile routing
+│   └── test_parity_harness.py      # Gated harness skip/bounds contract (no live calls)
+├── scripts/
+│   └── verify_apple_parity.py      # Gated live parity harness (UDOS_MAC_LIVE=1)
+├── docs/
+│   └── PARITY_EVIDENCE.md          # Generated live-run evidence (see below)
 └── .gitignore
 ```
 
@@ -162,3 +167,54 @@ the uCore service environment. An active host owner can select
 bounded UTF-8 excerpt over standard input and returns the on-device draft on
 standard output. Its only persistent cost is the compiled binary. Disable
 affected schedules and withdraw the service setting before retiring it.
+
+## Apple parity verification (card 1a60d)
+
+`scripts/verify_apple_parity.py` is the gated live harness. Without
+`UDOS_MAC_LIVE=1` it makes no calls and prints `{"mode": "skipped"}`.
+Live runs use test data prefixed `[uCoreMac-parity-<uuid>]` only:
+
+```sh
+UDOS_MAC_LIVE=0 python3 scripts/verify_apple_parity.py   # skipped, no Apple calls
+UDOS_MAC_LIVE=1 UDOS_MAC_BASE_URL=http://127.0.0.1:8484 \
+  UDOS_MAC_SHORTCUT='<benign echo shortcut name>' \
+  python3 scripts/verify_apple_parity.py                 # evidence -> docs/PARITY_EVIDENCE.md
+```
+
+| Area | Live step | Unit evidence (fake runner) | Operator note / gap |
+|------|-----------|-----------------------------|---------------------|
+| Safari | active tab + intake, sha256 card id asserted | `-1743`, not-running, card shape | Open Safari on the test page first |
+| Notes | export test note -> intake `?search=<token>` | escaping, folder, clamp 50 | **No delete API** — delete the prefixed test note manually |
+| Reminders | export to `uCoreMac-parity` list -> intake; sync-outbound x3 | list-create, clamp 100, partial failure | Delete test items/list manually afterwards |
+| Notify / Say | one short message/phrase each | success/unavailable | Bounded: see ceilings below |
+| Shortcuts | list + run operator-named benign echo shortcut | missing CLI, `-1743` | Set `UDOS_MAC_SHORTCUT`; list-only if unset |
+| Mail / Messages | **read-only intake first pass** (unread true/false; last message per chat) | archive/flag/intake, `-1743` shape | Archive/flag are destructive: only with `UDOS_MAC_MAIL_APPROVE=1` + explicit `UDOS_MAC_MAIL_MESSAGE_ID` test message, reverted after |
+
+**Permission denial (TCC/Automation).** Revoke Automation permission for
+Safari, Notes, Reminders, Mail, Messages under System Settings > Privacy
+& Security > Automation, re-run the harness, then restore. Expected:
+every affected call returns `ok:false` with a typed `error_code`
+(`permission_denied` / `unavailable` / `invalid_input`); the probe never
+launches an app and the service never crashes. Unit tests cover the fake
+`-1743` shape for all surfaces including Messages.
+
+**Bounded execution.** Say <=500 chars, Notify title <=200 / message
+<=1000, Shortcut input <=4096 / output truncated to 8192, intake limits
+clamped (Notes 50, Reminders/Mail/Messages 100), runner timeout 10s.
+Oversize input is rejected with `ok:false` + `error_code: invalid_input`
+(never an unbounded subprocess); see `docs/PARITY_EVIDENCE.md`.
+
+**Disabled-extension + legacy-client parity (gate, no deletion here).**
+Remove the manifest link (`UDOS_HOME/extensions/ucore-mac/…` or the
+`UCORE_EXTENSION_MANIFEST_PATHS` entry), restart uCore, then:
+`GET /api/health` and `GET /api/host/capabilities` still OK while
+`GET /api/mac/capabilities` returns **404**. Re-link and restart to
+restore. Then compare all 18 routes line-by-line against the legacy
+client in the primary checkout (operator-signed checklist in
+`docs/PARITY_EVIDENCE.md`). **Retirement of duplicate macOS code stays
+blocked for card 39e02 until that checklist is signed — nothing is
+deleted by this card.**
+
+Out of scope here (deferred): wiring `AppleIntelligenceBridge` to routes
+(destination/`run_id` validation is a pre-wiring blocker), Swift helper
+build, file-monitor/office changes, Linux fallback removal.
