@@ -54,6 +54,12 @@ def _status_for(result) -> int:
 def _respond(result) -> web.Response:
     return web.json_response(annotate_error(result), status=_status_for(result))
 
+
+def _bad_request(error: str) -> web.Response:
+    """Route-level validation failure: JSON 400 with typed error_code."""
+    return web.json_response(
+        {"ok": False, "error": error, "error_code": ERROR_INVALID_INPUT}, status=400)
+
 _pim_service: HostPIMService | None = None
 
 
@@ -107,9 +113,7 @@ async def handle_mac_safari_intake(request: web.Request) -> web.Response:
     result = annotate_error(result)
 
     if not result.get("ok"):
-        code = _error_code_for(result)
-        status = 403 if code == ERROR_PERMISSION_DENIED else 400
-        return web.json_response(result, status=status)
+        return web.json_response(result, status=_status_for(result))
 
     # Optionally ingest into feed if available
     try:
@@ -136,11 +140,11 @@ async def handle_mac_notes_export(request: web.Request) -> web.Response:
     try:
         body = await request.json()
     except Exception:
-        return web.json_response({"ok": False, "error": "Invalid JSON body"}, status=400)
+        return _bad_request("Invalid JSON body")
 
     title = body.get("title", "").strip()
     if not title:
-        return web.json_response({"ok": False, "error": "title is required"}, status=400)
+        return _bad_request("title is required")
 
     body_md = body.get("body", "")
     folder = body.get("folder")
@@ -155,11 +159,11 @@ async def handle_mac_reminders_export(request: web.Request) -> web.Response:
     try:
         body = await request.json()
     except Exception:
-        return web.json_response({"ok": False, "error": "Invalid JSON body"}, status=400)
+        return _bad_request("Invalid JSON body")
 
     title = body.get("title", "").strip()
     if not title:
-        return web.json_response({"ok": False, "error": "title is required"}, status=400)
+        return _bad_request("title is required")
 
     notes = body.get("notes", "")
     list_name = body.get("list_name")
@@ -183,7 +187,7 @@ async def handle_mac_reminders_intake(request: web.Request) -> web.Response:
     try:
         limit = int(limit_str)
     except ValueError:
-        limit = 25
+        return _bad_request("limit must be an integer")
 
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.intake_apple_reminders, list_name=list_name, limit=limit, completed=completed)
@@ -199,7 +203,7 @@ async def handle_mac_notes_intake(request: web.Request) -> web.Response:
     try:
         limit = int(limit_str)
     except ValueError:
-        limit = 15
+        return _bad_request("limit must be an integer")
 
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.intake_apple_notes, folder=folder, limit=limit, search=search)
@@ -211,14 +215,14 @@ async def handle_mac_notify(request: web.Request) -> web.Response:
     try:
         body = await request.json()
     except Exception:
-        return web.json_response({"ok": False, "error": "Invalid JSON body"}, status=400)
+        return _bad_request("Invalid JSON body")
 
     title = body.get("title", "uCore").strip()
     message = body.get("message", "").strip()
     subtitle = body.get("subtitle", "")
 
     if not message:
-        return web.json_response({"ok": False, "error": "message is required"}, status=400)
+        return _bad_request("message is required")
 
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.notify, title=title, message=message, subtitle=subtitle)
@@ -230,13 +234,13 @@ async def handle_mac_say(request: web.Request) -> web.Response:
     try:
         body = await request.json()
     except Exception:
-        return web.json_response({"ok": False, "error": "Invalid JSON body"}, status=400)
+        return _bad_request("Invalid JSON body")
 
     text = body.get("text", "").strip()
     voice = body.get("voice")
 
     if not text:
-        return web.json_response({"ok": False, "error": "text is required"}, status=400)
+        return _bad_request("text is required")
 
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.say, text=text, voice=voice)
@@ -255,11 +259,11 @@ async def handle_mac_shortcuts_run(request: web.Request) -> web.Response:
     try:
         body = await request.json()
     except Exception:
-        return web.json_response({"ok": False, "error": "Invalid JSON body"}, status=400)
+        return _bad_request("Invalid JSON body")
 
     name = body.get("name", "").strip()
     if not name:
-        return web.json_response({"ok": False, "error": "Shortcut name is required"}, status=400)
+        return _bad_request("Shortcut name is required")
 
     input_text = body.get("input", "")
     svc = get_host_pim_service()
@@ -272,11 +276,11 @@ async def handle_mac_mail_archive(request: web.Request) -> web.Response:
     try:
         body = await request.json()
     except Exception:
-        return web.json_response({"ok": False, "error": "Invalid JSON body"}, status=400)
+        return _bad_request("Invalid JSON body")
 
     message_id = body.get("message_id", "").strip()
     if not message_id:
-        return web.json_response({"ok": False, "error": "message_id is required"}, status=400)
+        return _bad_request("message_id is required")
 
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.archive_apple_mail, message_id=message_id)
@@ -288,15 +292,15 @@ async def handle_mac_mail_flag(request: web.Request) -> web.Response:
     try:
         body = await request.json()
     except Exception:
-        return web.json_response({"ok": False, "error": "Invalid JSON body"}, status=400)
+        return _bad_request("Invalid JSON body")
 
     message_id = body.get("message_id", "").strip()
     try:
         flag_index = int(body.get("flag_index", 0))
     except (TypeError, ValueError):
-        return web.json_response({"ok": False, "error": "flag_index must be an integer"}, status=400)
+        return _bad_request("flag_index must be an integer")
     if not message_id:
-        return web.json_response({"ok": False, "error": "message_id is required"}, status=400)
+        return _bad_request("message_id is required")
 
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.flag_apple_mail, message_id=message_id, flag_index=flag_index)
@@ -313,7 +317,7 @@ async def handle_mail_intake(request: web.Request) -> web.Response:
     try:
         limit = int(body.get("limit", 25))
     except (TypeError, ValueError):
-        return web.json_response({"ok": False, "error": "limit must be an integer"}, status=400)
+        return _bad_request("limit must be an integer")
     unread_only = bool(body.get("unread_only", True))
 
     svc = get_host_pim_service()
@@ -331,7 +335,7 @@ async def handle_imessage_intake(request: web.Request) -> web.Response:
     try:
         limit = int(body.get("limit", 25))
     except (TypeError, ValueError):
-        return web.json_response({"ok": False, "error": "limit must be an integer"}, status=400)
+        return _bad_request("limit must be an integer")
 
     svc = get_host_pim_service()
     res = await asyncio.to_thread(svc.intake_imessage, limit=limit)
@@ -343,11 +347,11 @@ async def handle_reminders_sync_outbound(request: web.Request) -> web.Response:
     try:
         body = await request.json()
     except Exception:
-        return web.json_response({"ok": False, "error": "Invalid JSON body"}, status=400)
+        return _bad_request("Invalid JSON body")
 
     tasks = body.get("tasks", [])
     if not isinstance(tasks, list):
-        return web.json_response({"ok": False, "error": "tasks must be a list"}, status=400)
+        return _bad_request("tasks must be a list")
 
     default_list = body.get("default_list", "uDos")
 

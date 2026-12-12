@@ -1,15 +1,17 @@
-"""Route validation/status characterization + monitor profile routing (S4,S6).
+"""Route validation/status contract (S4,S6 + typed-error decisions).
 
 Outcome table pinned here (current behaviour):
-- Invalid JSON / missing required field -> 400 JSON {ok:false,error}
-- Service {ok:true} -> 200; {ok:false} -> 500 (notes/reminders/mail/
-  messages/shortcuts-run/notify/say exports and intakes)
-- Safari active: ok->200, not-running->200, running-but-failed->500
-- Safari intake failure -> 400
-- Shortcuts list: always 200 {ok:true, shortcuts, count}
-- Notes/Reminders intake bad ?limit= -> defaults 15/25 (no 500)
-- Defect: mail/flag flag_index and mail/messages intake limit use
-  unguarded int() -> ValueError propagates (500 non-JSON in host).
+- Route validation (invalid JSON / missing field / bad limit|flag_index)
+  -> 400 JSON {ok:false,error,error_code:invalid_input}
+- Service {ok:true} -> 200; failures map via error_code:
+  permission_denied -> 403, unavailable -> 503, invalid_input -> 400,
+  anything else -> 500 (notes/reminders/mail/messages/shortcuts-run/
+  notify/say exports and intakes, incl. Safari intake)
+- Safari active: ok->200, not-running->200 (idle), permission_denied->403,
+  running-but-failed->500
+- Shortcuts list: always 200 {ok:true, shortcuts, count} (empty on failure)
+- Notes/Reminders intake bad ?limit= -> 400 invalid_input (strict, like
+  mail/messages intake); valid limits are clamped by the service.
 """
 
 from __future__ import annotations
@@ -202,9 +204,29 @@ class RouteValidationTests(AioHTTPTestCase):
 
     @unittest_run_loop
     async def test_safari_intake_failure_400(self):
+        # Unclassifiable failure -> catch-all 500 (typed contract); the
+        # typed cases above pin 403/503, invalid_input pins 400.
         self._set("intake_safari_to_research", {"ok": False, "error": "no tab"})
         resp = await self.client.post("/api/mac/safari/intake", json={})
+        self.assertEqual(resp.status, 500)
+
+    @unittest_run_loop
+    async def test_safari_intake_unavailable_503(self):
+        self._set("intake_safari_to_research",
+                  {"ok": False, "error": "Safari is not currently running"})
+        resp = await self.client.post("/api/mac/safari/intake", json={})
+        self.assertEqual(resp.status, 503)
+        self.assertEqual((await resp.json())["error_code"], "unavailable")
+
+    @unittest_run_loop
+    async def test_validation_failure_has_error_code(self):
+        resp = await self.client.post("/api/mac/notes/export", json={"body": "x"})
         self.assertEqual(resp.status, 400)
+        self.assertEqual((await resp.json())["error_code"], "invalid_input")
+        resp = await self.client.post("/api/mac/mail/flag",
+                                      json={"message_id": "m", "flag_index": "banana"})
+        self.assertEqual(resp.status, 400)
+        self.assertEqual((await resp.json())["error_code"], "invalid_input")
 
     @unittest_run_loop
     async def test_shortcuts_list_always_200(self):
@@ -214,11 +236,12 @@ class RouteValidationTests(AioHTTPTestCase):
         self.assertEqual((await resp.json())["count"], 0)
 
     @unittest_run_loop
-    async def test_intake_bad_limit_defaults(self):
-        resp = await self.client.get("/api/mac/notes/intake?limit=banana")
-        self.assertEqual(resp.status, 200)
-        resp = await self.client.get("/api/mac/reminders/intake?limit=banana")
-        self.assertEqual(resp.status, 200)
+    async def test_intake_bad_limit_400_typed(self):
+        for path in ("/api/mac/notes/intake?limit=banana",
+                     "/api/mac/reminders/intake?limit=banana"):
+            resp = await self.client.get(path)
+            self.assertEqual(resp.status, 400, path)
+            self.assertEqual((await resp.json())["error_code"], "invalid_input")
 
 
 

@@ -88,12 +88,15 @@ All 18 endpoints sit behind loopback middleware on Darwin only:
 `Origin` (non-browser local clients) passes — so **any local process may
 call these routes**; there is no per-profile check except on the monitor
 route. On non-Darwin hosts the registrar registers nothing (no app is
-invoked). Unavailable apps and macOS permission denials surface as
-`{ok:false, error:<raw stderr>}` with these statuses: most handlers
-`200`/`500`, Safari intake failure `400`, Safari active
-not-running `200`, shortcuts list always `200` with an empty list on
-failure. Validation failures (invalid JSON, missing required fields,
-non-integer `limit`/`flag_index`) return JSON `400`.
+invoked). Failures surface as `{ok:false, error:<raw stderr>,
+error_code}` with typed statuses: `permission_denied` → `403`,
+`unavailable` → `503`, `invalid_input` → `400`, any other failure
+→ `500`. Exceptions kept deliberately: Safari active not-running
+→ `200` (idle state, never launches Safari) and shortcuts list
+always `200 {ok:true}` with an empty list on failure. All validation
+failures (invalid JSON, missing required fields, non-integer
+`limit`/`flag_index` on any route) return JSON `400` with
+`error_code: invalid_input`.
 
 | Method | Path | Notes |
 |--------|------|-------|
