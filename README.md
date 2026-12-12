@@ -83,7 +83,11 @@ manifest and restarting restores the Mac routes. The extension runs
 inside the uCore service (no independent daemon); its only persistent
 state is the optional file-monitor snapshot under the uCore data
 directory (`mac-file-monitor/`, see below), which survives disablement
-and is never deleted by the extension.
+and is never deleted by the extension. Note the three distinct
+disabled outcomes — extension off (all 18 routes 404), wrong active
+profile (monitor route only 404), and monitor env cleared (monitor
+`200 {"configured": false}`) — classified grant-by-grant in
+`docs/RELEASE_READINESS.md` § "Disable / revoke / state inventory".
 
 ## API surface (`/api/mac/*`)
 

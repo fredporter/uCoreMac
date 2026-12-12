@@ -41,6 +41,51 @@ operations). Retirement of that duplicate stays **blocked** for 39e02
 until the operator-signed checklist in `docs/PARITY_EVIDENCE.md` is
 complete. Nothing is deleted by this card.
 
+## Disable / revoke / state inventory (39e02 S1)
+
+Every environment grant and every piece of state reachable from this
+checkout, classified. "Revoke" differs per row — there is no single
+switch. Three distinct disabled outcomes exist today:
+
+1. **Extension off** (manifest unlinked / removed from
+   `UCORE_EXTENSION_MANIFEST_PATHS`, then uCore restarted): all 18
+   `/api/mac/*` routes return **404**; built-in `/api/health` and
+   `/api/host/capabilities` survive.
+2. **Wrong active profile** (extension on, monitor owner set): only
+   `GET /api/mac/files/monitor` returns **404**; the other 17 routes
+   are loopback-middleware only and still answer (decision D2(a) —
+   accepted as a known limitation for this card, pending operator
+   ratification; see §6 below).
+3. **Monitor env cleared** (`UCORE_MAC_MONITOR_*` unset, restart):
+   the monitor route stays registered and returns
+   **`200 {"configured": false}`** for any profile — clearing the
+   owner does *not* 404 the route. No scan task is started.
+
+| Grant / state | Read where | Revoke / disable action | Effect of revocation | Survives disablement? |
+|---|---|---|---|---|
+| Extension discovery symlink `UDOS_HOME/extensions/ucore-mac/ucore-extension.json` | uCore host (not this repo) | Unlink symlink + restart uCore | All 18 `/api/mac/*` 404 | n/a (discovery only) |
+| `UCORE_EXTENSION_MANIFEST_PATHS` entry | uCore host (not read by this repo) | Remove entry + restart uCore | Same as symlink removal | n/a |
+| `UCORE_MAC_MONITOR_PROFILE` | `file_monitor_routes.py:19` (at registration) | Change/clear + restart | Owner set + wrong active profile → monitor 404; cleared → any profile gets `200 configured:false` | Snapshot file (below) untouched |
+| `UCORE_MAC_MONITOR_ROOTS` | `file_monitor_routes.py:20` → `configured_roots()` | Clear/invalid + restart | Monitor unconfigured (`200 configured:false`); no `cleanup_ctx` task | Snapshot file untouched |
+| Monitor snapshot `<settings.data_dir>/mac-file-monitor/<sha256(owner)[:24]>.json` (bounded 8 MiB, atomic replace) | `file_monitor_routes.py:30-31`, `file_monitor.py` | Nothing in this repo deletes it; owner change orphans the old hashed file (by design, undocumented until now — pinned in S2) | Registration/revoke cycles never modify it; only a running `FileMonitor.scan()` rewrites it | **Yes** — survives extension-off, env-clear and rollback |
+| `UCORE_ICLOUD_HANDOFF_ROOT` | `office.py:13` (`cloud_handoff_root()`) | Clear/unset in host env (read per call, no restart strictly required here) | `cloud_handoff_root()` → `None`; `app["office_handoff"]` stays registered (pinned in S2) | n/a (no state) |
+| `app["office_converter"]` / `app["office_handoff"]` | `routes.py:393-394` (set at registration) | Extension off (registrar never called) | Keys absent from host app | n/a |
+| `UCORE_APPLE_SUMMARY_HELPER` + `$UDOS_HOME/tools/udos-apple-summary` binary | uFlow host step only (README § Apple Intelligence summary helper); no Python in this repo reads it | Remove binary and/or unset env in host; disable affected schedules first | uFlow `apple_on_device` summary step unavailable; Mac routes unaffected | Binary persists until operator removes it |
+| In-memory capture bridge (`AppleIntelligenceBridge._pending`) | `intelligence.py:56`; not wired to any route | Process restart (state is in-memory only) | Pending/proposed captures lost; **no durable receipt exists here** | No — lost on restart (characterized) |
+| User Vault files | Only reference: `get_sync_status` existence-checks `Path.home()/Documents/Vault` (`service.py:919`); bridge carries caller-supplied `vault://…` strings | Extension off does not touch the filesystem | **This extension writes no Vault files**; existing files remain whatever the host/`UDOS_HOME` resolution provides (operator sentinel check is S4) | Filesystem property — operator-verified in S4 |
+| uFlow receipts | Manifest depends on `uflow`; code here never calls uFlow (bridge only records caller `run_id`/`file_path`) | n/a in this repo | Receipts from the Shortcuts capture pilot are uFlow-owned; survival is checked via the uFlow surface (S4), not claimed here | uFlow-side (S4) |
+| macOS TCC / Automation grants (Safari, Notes, Reminders, Mail, Messages) | macOS grants them to the uCore host process | System Settings → Privacy & Security → Automation (operator step, D5 deferred) | Calls fail `-1743` → `permission_denied` → typed **403** (unit-pinned; live revocation not performed) | OS-side |
+| Harness toggles `UDOS_MAC_LIVE`, `UDOS_MAC_BASE_URL`, `UDOS_MAC_SHORTCUT`, `UDOS_MAC_MAIL_MESSAGE_ID`, `UDOS_MAC_MAIL_APPROVE`, `UDOS_MAC_EVIDENCE`, `UDOS_MAC_TIMEOUT`, `UDOS_MAC_DISABLE_CHECK` | `scripts/verify_apple_parity.py` only | Unset / `=0` | Harness skips; no service grant involved | n/a |
+
+Operator decisions D1–D8 (plan §6): this round implements the
+recommended defaults — D2(a) accept current profile semantics as a
+documented limitation, D5 defer live TCC revocation, D6 keep mail
+archive/flag and shortcut naming out, D7 keep bridge wiring deferred
+and check receipt survival uFlow-side only. Board placement (D1),
+restart owner/window (D3), evidence sentinels (D4) and checklist
+signer (D8) remain open operator actions; no production behaviour
+change is made on the basis of assumed decisions.
+
 ## Disablement / rollback verification (subtask 4)
 
 - Manifest removal is reversible: discovery is symlink/env-driven
