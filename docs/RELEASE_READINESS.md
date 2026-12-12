@@ -1,6 +1,7 @@
 # uCoreMac release readiness — card 39e02
 
-Status: **recorded, not released.** Publication remote confirmed:
+Status: **recorded, not released — verdict: not ready** (S5 below).
+Publication remote confirmed:
 `origin` = `https://github.com/fredporter/uCoreMac.git` (fetch + push,
 `git remote -v`). That answers plan decision 1 (publication remote).
 Nothing in this checkout is pushed by this card; push/PR remain operator
@@ -140,3 +141,25 @@ Route wiring waits on that contract landing in uCore/uFlow.
    owns matching is defined by the SnackMachine contract (server/uFlow);
    the bridge now rejects empty `run_id`/`file_path`. Full matching
    belongs to the future wiring, not this in-memory bridge.
+
+## Release verdict (39e02 S5)
+
+**Not ready.** Nothing is released by this round: no version bump, tag,
+push, or PR. Per-row verdict:
+
+| Row | Verdict | Evidence |
+|---|---|---|
+| Extension removal → all 18 `/api/mac/*` 404, built-ins survive | **ready (offline)**; live S4 pending | S2 `ExtensionOffTests` (registrar-never-called on one app with built-ins); S3 probe `UDOS_MAC_DISABLE_EXPECT=disabled`. Live disable/restore unsigned (S4). |
+| Profile grant revocation | **ready as documented limitation (D2(a))** | S2 matrix: wrong profile → monitor-only 404; owner-cleared → `200 configured:false`; owner-set + `profile() is None` → 404. Other 17 routes remain loopback-only by design. |
+| Existing Vault files remain accessible | **not proven live** | This extension writes no Vault files (S1); sentinel hash check is operator S4 step 4 — unsigned. |
+| uFlow receipts remain accessible | **not proven live; not issued here** | Bridge is in-memory, unwired; receipts are uFlow-owned (D7). Fetch check is S4 step 4 via the uFlow surface — unsigned. |
+| Persistent state survives rollback | **ready (offline)** | S2 rollback cycles: snapshot bytes identical; owner change orphans, never deletes. Live hash check is S4 step 4. |
+| Typed contract (`error_code`, 403/503/400) | **ready (offline + S0 gate)** | 137→153 tests green; live host on `:8484` now serves the `messages` capability (S0 met 2026-12-12). |
+| Legacy duplicate retirement (`backend/app/api/host_api.py`) | **BLOCKED** | Checklist line 5 unsigned; S4 signing lines 1–4 would not sign line 5. Nothing deleted. |
+| Capture route wiring | **deferred** | SnackMachine contract still proposed; bridge characterized only. |
+
+Blockers remaining after this round (explicit): S4 operator run +
+signatures (lines 1–4 and line 5 separately), capture contract
+landing in uCore/uFlow, live TCC revocation (D5) and mail
+archive/flag approval (D6) still open. Retirement of the legacy
+duplicate stays **BLOCKED** for 39e02+.

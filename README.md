@@ -49,7 +49,8 @@ live here.
 │   ├── test_host_pim_service.py    # Fake-runner PIM characterization
 │   ├── test_extension_lifecycle.py # Manifest, Darwin guard, loopback, disablement
 │   ├── test_routes.py              # Route status table + monitor profile routing
-│   └── test_parity_harness.py      # Gated harness skip/bounds contract (no live calls)
+│   ├── test_disablement_revoke.py  # 39e02 disable/revoke/state matrix (offline)
+│   └── test_parity_harness.py      # Gated harness skip/bounds + disable-check (no live calls)
 ├── scripts/
 │   └── verify_apple_parity.py      # Gated live parity harness (UDOS_MAC_LIVE=1)
 ├── docs/
@@ -191,6 +192,10 @@ UDOS_MAC_LIVE=0 python3 scripts/verify_apple_parity.py   # skipped, no Apple cal
 UDOS_MAC_LIVE=1 UDOS_MAC_BASE_URL=http://127.0.0.1:8484 \
   UDOS_MAC_SHORTCUT='<benign echo shortcut name>' \
   python3 scripts/verify_apple_parity.py                 # evidence -> docs/PARITY_EVIDENCE.md
+UDOS_MAC_DISABLE_CHECK=1 UDOS_MAC_DISABLE_EXPECT=enabled \
+  python3 scripts/verify_apple_parity.py                 # 39e02 read-only GET probe (0=pass, 1=mismatch, 2=refused)
+UDOS_MAC_DISABLE_CHECK=1 UDOS_MAC_DISABLE_EXPECT=disabled \
+  python3 scripts/verify_apple_parity.py                 # after unlinking manifest + restart (health/host 200, mac 404)
 ```
 
 | Area | Live step | Unit evidence (fake runner) | Operator note / gap |
@@ -225,7 +230,22 @@ restore. Then compare all 18 routes line-by-line against the legacy
 client in the primary checkout (operator-signed checklist in
 `docs/PARITY_EVIDENCE.md`). **Retirement of duplicate macOS code stays
 blocked for card 39e02 until that checklist is signed — nothing is
-deleted by this card.**
+deleted by this card.** 39e02 release verdict: **not ready / not
+released** (offline matrix ready; live S4 run unsigned) — see
+`docs/RELEASE_READINESS.md` § S5.
+
+Three disabled outcomes (39e02 S1/S2, pinned offline):
+
+| Action | `/api/health` + host caps | `/api/mac/*` (other 17) | `/api/mac/files/monitor` |
+|---|---|---|---|
+| Extension off (manifest removed + restart) | 200 | **404** (route gone) | **404** (route gone) |
+| Wrong active profile (owner set) | 200 | 200 (loopback only) | **404** (profile-gated) |
+| Monitor env cleared (+ restart) | 200 | 200 | **200 `{"configured": false}`** |
+
+Use the read-only probe to observe each state:
+`UDOS_MAC_DISABLE_CHECK=1 UDOS_MAC_DISABLE_EXPECT=enabled|disabled
+python3 scripts/verify_apple_parity.py` (GET-only; exit 0 pass /
+1 mismatch / 2 evidence-path refused).
 
 Out of scope here (deferred): wiring `AppleIntelligenceBridge` to routes
 (destination/`run_id` validation is a pre-wiring blocker), Swift helper

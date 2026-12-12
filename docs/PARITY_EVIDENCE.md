@@ -87,6 +87,59 @@ Run 1's manual cleanup items still stand.
 **Retirement of duplicate macOS code is BLOCKED for card 39e02 until this
 checklist is signed. Nothing is deleted by card 1a60d.**
 
+## 39e02 S4 — operator live disable/restore run (UNSIGNED — not performed)
+
+Plan order is preserved (S0 → S1 → S2 → S3 → **S4** → S5); S4 is
+operator-executed on the host and was **not** run from this checkout.
+Nothing below is signed. The agent-side read-only pre-check (2026-12-12,
+enabled state against `127.0.0.1:8484`) returned: `/api/health` 200,
+`/api/host/capabilities` 200, `/api/mac/capabilities` 200 with the
+`messages` capability present (post-fix build — S0 gate met),
+`/api/mac/files/monitor` 200. That proves the running host is on this
+checkout; it does **not** substitute for the disable/restore run.
+
+Operator run-book (hashes only into this file — no file contents):
+
+1. **Pre:** record sha256+size of an operator-chosen existing Vault
+   sentinel, the monitor snapshot hash (if configured), and one
+   existing uFlow pilot receipt/run via the uFlow surface; baseline
+   probes (`UDOS_MAC_DISABLE_CHECK=1 UDOS_MAC_DISABLE_EXPECT=enabled`)
+   = 200s.
+2. **Profile revoke:** switch active profile ≠ owner → monitor 404,
+   other mac routes still 200 (D2(a) reality); separately clear
+   `UCORE_MAC_MONITOR_*` + restart → monitor `200 configured:false`,
+   no scan task.
+3. **Extension disable:** unlink manifest symlink (canonical) +
+   restart uCore. Probe (`UDOS_MAC_DISABLE_EXPECT=disabled`):
+   health/host 200, `/api/mac/capabilities` **404**, monitor route
+   **404** (route gone ≠ profile-gated 404 — record both).
+4. **Data survival while disabled:** Vault sentinel hash unchanged;
+   uFlow receipt still fetchable; monitor snapshot hash unchanged
+   (no scans while disabled).
+5. **Restore:** re-link + restart → 18 routes back, matching-profile
+   monitor 200, hashes re-checked (snapshot may legitimately gain a
+   post-restore scan — any diff must be explained, not silent).
+
+Sentinels (operator fills on the host; hashes only, no contents):
+
+| Sentinel | Pre (sha256 + size) | While disabled | After restore |
+|---|---|---|---|
+| Existing Vault file (operator-chosen path): __________ | __________ | __________ | __________ |
+| Monitor snapshot (`mac-file-monitor/<sha256(owner)[:24]>.json`): __________ | __________ | __________ | __________ |
+| uFlow pilot receipt/run (run_id/path via uFlow surface): __________ | fetched: ☐ | fetched: ☐ | fetched: ☐ |
+
+- [ ] S4.1 Pre-state recorded (sentinel hashes + baseline probes 200).
+- [ ] S4.2 Profile revoke observed (monitor-only 404; env-cleared → `200 configured:false`).
+- [ ] S4.3 Extension disable observed (health/host 200; mac caps + monitor 404).
+- [ ] S4.4 Data survival while disabled (Vault/uFlow/snapshot hashes unchanged).
+- [ ] S4.5 Restore observed (18 routes back; hashes re-checked, diffs explained).
+- [ ] Signed (S4 disable/restore): ____________________  Date: ____________
+
+TCC live revocation and mail archive/flag destructive tests are **not**
+part of this pass (D5/D6 deferred). Checklist line 5 above (legacy
+line-by-line comparison) remains a separate unsigned line — S4 signing
+lines 1–4 does not sign line 5, and retirement stays BLOCKED either way.
+
 ## Operator decisions still open (plan §6)
 
 Reconciled 2026-12-12 (see `docs/RELEASE_READINESS.md` for the full
