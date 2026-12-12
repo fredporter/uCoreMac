@@ -223,8 +223,33 @@ class MiddlewareUnitMatrixTests(unittest.TestCase):
 
 class DisablementTests(unittest.TestCase):
     def test_manifest_removed_means_no_app_routes(self):
-        # Registrar never called -> empty app -> /api/mac/* is 404 in host.
+        # Registrar never called (manifest unlinked) -> empty app, so
+        # every /api/mac/* path is 404 in the host while built-in routes
+        # (/api/health, /api/host/capabilities) are registered by uCore
+        # itself and are unaffected. Re-linking + restart re-registers.
         self.assertEqual(list(web.Application().router.resources()), [])
+
+    def test_rollback_preserves_monitor_state_file(self):
+        # 39e02: disablement/rollback never deletes mac-file-monitor/
+        # state. Registration itself must not touch the snapshot; only
+        # FileMonitor.scan() writes it, and nothing unlinks it.
+        import tempfile
+        from udos_mac.src.file_monitor import FileMonitor
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "Docs"; root.mkdir()
+            (root / "a.txt").write_bytes(b"x")
+            state_path = Path(tmp) / "mac-file-monitor" / "owner.json"
+            FileMonitor({"Docs": root.resolve()}, state_path).scan()
+            before = state_path.read_bytes()
+            self.assertTrue(before)
+            routes = importlib.import_module("udos_mac.src.routes")
+            routes.set_host_pim_service(FakeService(macos=True))  # type: ignore[arg-type]
+            try:
+                app = web.Application()
+                routes.register_mac_routes(app)
+            finally:
+                routes.set_host_pim_service(None)
+            self.assertEqual(state_path.read_bytes(), before)
 
     def test_monitor_env_clear_is_unconfigured(self):
         with mock.patch.dict(os.environ, {}, clear=True):

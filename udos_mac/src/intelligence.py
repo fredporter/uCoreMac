@@ -115,6 +115,10 @@ class AppleIntelligenceBridge:
         Call only after the uCore service has written the file to Vault
         and returned a uFlow run ID.
         """
+        if not run_id or not str(run_id).strip():
+            raise ValueError("Capture run ID is required")
+        if not file_path or not str(file_path).strip():
+            raise ValueError("Capture file path is required")
         request = self._pending.get(request_id)
         if request is None:
             raise KeyError(f"Unknown capture request: {request_id}")

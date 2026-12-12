@@ -97,12 +97,26 @@ class BridgeStateMachineTests(unittest.TestCase):
         self.assertEqual(req.status, "submitted")
 
     def test_submit_trusts_caller_run_and_path_characterized(self):
-        # Characterized: no destination/run matching against the request.
+        # Characterized: no destination/run matching against the request
+        # yet. Per SnackMachine APPLE_INTELLIGENCE_BRIDGE.md the server
+        # derives profile/destination/file_path and uFlow issues the
+        # run_id; matching belongs to that future wiring (39e02), not
+        # this in-memory bridge. Empty run_id/file_path are rejected.
         req = self._propose()
         self.bridge.approve_capture(req.request_id)
         receipt = self.bridge.submit_capture(
             req.request_id, run_id="any-run", file_path="vault://elsewhere/x.md")
         self.assertEqual(receipt.file_path, "vault://elsewhere/x.md")
+
+    def test_submit_empty_run_or_path_rejected(self):
+        req = self._propose()
+        self.bridge.approve_capture(req.request_id)
+        with self.assertRaises(ValueError):
+            self.bridge.submit_capture(req.request_id, "", "vault://notes/a.md")
+        with self.assertRaises(ValueError):
+            self.bridge.submit_capture(req.request_id, "run-1", "  ")
+        # Rejected submissions must not consume the approved request.
+        self.assertEqual(req.status, "approved")
 
     def test_empty_text_rejected(self):
         with self.assertRaises(ValueError):

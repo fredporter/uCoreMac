@@ -17,10 +17,14 @@ live here.
 - **Apple Intelligence bridge:** Scoped capture state machine
   (`propose → approve → submit`) in `intelligence.py`. It is **not yet wired
   to any route and creates no durable receipt** — state is in-memory only and
-  lost on restart. Wiring routes plus uFlow's durable profile-scoped receipts
-  is deferred to the parity/release work (see SnackMachine Apple
-  Intelligence bridge plan); until then treat capture as a library-level
-  contract under test, not an exposed endpoint.
+  lost on restart. Per the SnackMachine Apple Intelligence bridge
+  contract (proposed), uCore derives the active profile/destination,
+  generates the Vault file name server-side, and uFlow owns submission,
+  execution and receipts; `submit_capture` therefore only records a
+  caller-supplied `run_id`/`file_path` and **does not match them against
+  the request** (empty values are rejected). Route wiring is deferred
+  until that contract lands (39e02); until then treat capture as a
+  library-level contract under test, not an exposed endpoint.
 
 ## Repository Structure
 
