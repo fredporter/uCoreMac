@@ -16,6 +16,16 @@ Env: UDOS_MAC_LIVE=1|0, UDOS_MAC_BASE_URL (default http://127.0.0.1:8484),
 UDOS_MAC_SHORTCUT=<benign echo shortcut>, UDOS_MAC_MAIL_MESSAGE_ID=<id>
 plus UDOS_MAC_MAIL_APPROVE=1 for destructive mail steps,
 UDOS_MAC_EVIDENCE=<path in repo>, UDOS_MAC_TIMEOUT=20.
+
+Disable-check mode (39e02 S3): ``UDOS_MAC_DISABLE_CHECK=1`` (implies
+live) performs GET-only probes — ``/api/health``,
+``/api/host/capabilities``, ``/api/mac/capabilities``,
+``/api/mac/files/monitor`` — and prints expected-vs-actual for both
+host states. ``UDOS_MAC_DISABLE_EXPECT`` selects the expected state:
+``enabled`` (default) or ``disabled``. It makes no mutating or
+Apple-launching calls (the capabilities probe is non-invasive by
+design) and writes evidence only under the same in-repo guard.
+Exit 0 = all expectations met, 1 = mismatch, 2 = evidence refused.
 """
 
 from __future__ import annotations
@@ -189,8 +199,68 @@ def run_live(client: Client, token: str) -> dict:
     return {"token": token, "prefix": prefix, "steps": steps}
 
 
+# --- Read-only disable-check probe (39e02 S3) -------------------------------
+# GET-only by construction: every entry below is a GET and the monitor /
+# capabilities handlers never launch an Apple app. Expected statuses are
+# the three disabled outcomes documented in RELEASE_READINESS (S1):
+#   enabled:  health 200, host caps 200, mac caps 200, monitor 200|404
+#             (404 only when the monitor owner is set and the active
+#             profile does not match — profile-gated, not disabled).
+#   disabled: health 200, host caps 200, mac caps 404, monitor 404
+#             (route gone — registrar never called).
+DISABLE_CHECK_PATHS = (
+    "/api/health",
+    "/api/host/capabilities",
+    "/api/mac/capabilities",
+    "/api/mac/files/monitor",
+)
+
+
+def run_disable_check(client, expect: str = "enabled") -> dict:
+    """Probe the four read-only paths and diff against ``expect``."""
+    if expect not in ("enabled", "disabled"):
+        raise ValueError("UDOS_MAC_DISABLE_EXPECT must be 'enabled' or 'disabled'")
+    actual = {}
+    for path in DISABLE_CHECK_PATHS:
+        status, _body = client.call("GET", path)
+        actual[path] = status
+    expected = {
+        "/api/health": 200,
+        "/api/host/capabilities": 200,
+        "/api/mac/capabilities": 200 if expect == "enabled" else 404,
+        # Enabled: monitor is 200 when unconfigured/matching, 404 when
+        # profile-gated — both are "present". Disabled: route gone → 404.
+        "/api/mac/files/monitor": 200 if expect == "enabled" else 404,
+    }
+    checks = []
+    for path in DISABLE_CHECK_PATHS:
+        want = expected[path]
+        got = actual[path]
+        if path == "/api/mac/files/monitor" and expect == "enabled":
+            passed = got in (200, 404)
+            want_desc = "200 or 404 (profile-gated)"
+        else:
+            passed = got == want
+            want_desc = str(want)
+        checks.append({"path": path, "expected": want_desc, "actual": got,
+                       "pass": passed})
+    return {"mode": "disable-check", "expect": expect, "checks": checks,
+            "pass": all(c["pass"] for c in checks)}
+
+
+def _evidence_path() -> Path:
+    return Path(os.environ.get("UDOS_MAC_EVIDENCE", str(ROOT / "docs" / "PARITY_EVIDENCE.md")))
+
+
+def _evidence_refused(evidence: Path) -> bool:
+    resolved = evidence.resolve()
+    return not (resolved == ROOT or ROOT in resolved.parents
+                or resolved.parent == ROOT / "docs")
+
+
 def main() -> int:
-    if os.environ.get("UDOS_MAC_LIVE") != "1":
+    disable = os.environ.get("UDOS_MAC_DISABLE_CHECK") == "1"
+    if not disable and os.environ.get("UDOS_MAC_LIVE") != "1":
         print(json.dumps({"mode": "skipped", "reason": "UDOS_MAC_LIVE is not set to 1; no network or Apple-app calls made", "live": False}, indent=2))
         return 0
     base_url = os.environ.get("UDOS_MAC_BASE_URL", "http://127.0.0.1:8484")
@@ -198,6 +268,35 @@ def main() -> int:
         timeout = float(os.environ.get("UDOS_MAC_TIMEOUT", "20"))
     except ValueError:
         timeout = 20.0
+    if disable:
+        expect = os.environ.get("UDOS_MAC_DISABLE_EXPECT", "enabled").strip().lower()
+        try:
+            result = run_disable_check(Client(base_url, timeout), expect)
+        except ValueError as exc:
+            print(json.dumps({"mode": "disable-check", "error": str(exc)}), file=sys.stderr)
+            return 2
+        print(json.dumps({**result, "generated_at": _now(), "base_url": base_url}, indent=2))
+        evidence = _evidence_path()
+        if _evidence_refused(evidence):
+            print(f"evidence path outside repo refused: {evidence}", file=sys.stderr)
+            return 2
+        lines = ["# uCoreMac disable-check evidence (generated)", "",
+                 f"- Generated: {_now()}", f"- Base URL: `{base_url}`",
+                 f"- Expected state: `{expect}`",
+                 f"- Result: {'PASS' if result['pass'] else 'FAIL'}", "",
+                 "| Path | Expected | Actual | Pass |",
+                 "|------|----------|--------|------|"]
+        for check in result["checks"]:
+            lines.append(f"| {check['path']} | {check['expected']} | {check['actual']} | {check['pass']} |")
+        lines += ["",
+                  "> Read-only GET probes only; no mutating or Apple-launching calls.",
+                  "> Monitor 404 while enabled means profile-gated (owner set, "
+                  "active profile differs) — not extension-disabled. See "
+                  "`docs/RELEASE_READINESS.md` S1 inventory.", ""]
+        evidence.parent.mkdir(parents=True, exist_ok=True)
+        evidence.write_text("\n".join(lines), encoding="utf-8")
+        print(f"evidence written: {evidence}", file=sys.stderr)
+        return 0 if result["pass"] else 1
     token = uuid.uuid4().hex[:8]
     result = run_live(Client(base_url, timeout), token)
     cleanup = ("Manual: delete the [uCoreMac-parity-%s] note, the reminder list 'uCoreMac-parity' "
@@ -205,8 +304,8 @@ def main() -> int:
     summary = {"mode": "live", "generated_at": _now(), "base_url": base_url, "token": token,
                "prefix": result["prefix"], "steps": result["steps"], "cleanup": cleanup}
     print(json.dumps(summary, indent=2))
-    evidence = Path(os.environ.get("UDOS_MAC_EVIDENCE", str(ROOT / "docs" / "PARITY_EVIDENCE.md")))
-    if evidence.resolve().parent != ROOT and ROOT not in evidence.resolve().parents and evidence.resolve().parent != ROOT / "docs":
+    evidence = _evidence_path()
+    if _evidence_refused(evidence):
         print(f"evidence path outside repo refused: {evidence}", file=sys.stderr)
         return 2
     lines = ["# uCoreMac Apple parity evidence (generated)", "",
