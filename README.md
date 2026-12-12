@@ -53,7 +53,8 @@ live here.
 ├── scripts/
 │   └── verify_apple_parity.py      # Gated live parity harness (UDOS_MAC_LIVE=1)
 ├── docs/
-│   └── PARITY_EVIDENCE.md          # Generated live-run evidence (see below)
+│   ├── PARITY_EVIDENCE.md          # Generated live-run evidence (see below)
+│   └── RELEASE_READINESS.md        # 39e02 release record (remote confirmed, gate open)
 └── .gitignore
 ```
 
@@ -186,7 +187,6 @@ UDOS_MAC_LIVE=0 python3 scripts/verify_apple_parity.py   # skipped, no Apple cal
 UDOS_MAC_LIVE=1 UDOS_MAC_BASE_URL=http://127.0.0.1:8484 \
   UDOS_MAC_SHORTCUT='<benign echo shortcut name>' \
   python3 scripts/verify_apple_parity.py                 # evidence -> docs/PARITY_EVIDENCE.md
-|   └── RELEASE_READINESS.md          # 39e02 release record (remote confirmed, gate open)
 ```
 
 | Area | Live step | Unit evidence (fake runner) | Operator note / gap |
