@@ -223,7 +223,7 @@ class ICloudHandoffRevokeTests(unittest.TestCase):
     """S2.7: UCORE_ICLOUD_HANDOFF_ROOT cleared → cloud_handoff_root()
     is None while app["office_handoff"] remains registered."""
 
-    def test_iclould_root_cleared_none_but_handoff_registered(self):
+    def test_icloud_root_cleared_none_but_handoff_registered(self):
         from udos_mac.src.office import cloud_handoff_root
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -238,7 +238,7 @@ class ICloudHandoffRevokeTests(unittest.TestCase):
                     # The registered callable is cloud_handoff_root itself.
                     self.assertIs(app["office_handoff"][1], cloud_handoff_root)
 
-    def test_iclould_root_set_resolves_when_dir_exists(self):
+    def test_icloud_root_set_resolves_when_dir_exists(self):
         from udos_mac.src.office import cloud_handoff_root
 
         with tempfile.TemporaryDirectory() as tmp:

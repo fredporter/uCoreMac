@@ -154,7 +154,7 @@ push, or PR. Per-row verdict:
 | Existing Vault files remain accessible | **not proven live** | This extension writes no Vault files (S1); sentinel hash check is operator S4 step 4 — unsigned. |
 | uFlow receipts remain accessible | **not proven live; not issued here** | Bridge is in-memory, unwired; receipts are uFlow-owned (D7). Fetch check is S4 step 4 via the uFlow surface — unsigned. |
 | Persistent state survives rollback | **ready (offline)** | S2 rollback cycles: snapshot bytes identical; owner change orphans, never deletes. Live hash check is S4 step 4. |
-| Typed contract (`error_code`, 403/503/400) | **ready (offline + S0 gate)** | 137→153 tests green; live host on `:8484` now serves the `messages` capability (S0 met 2026-12-12). |
+| Typed contract (`error_code`, 403/503/400) | **ready (offline + S0 gate)** | 137→155 tests green (fresh run `python3 -m unittest discover -s tests`, 2026-12-13; includes the two disable-check evidence-path tests); live host on `:8484` now serves the `messages` capability (S0 met 2026-12-12). |
 | Legacy duplicate retirement (`backend/app/api/host_api.py`) | **BLOCKED** | Checklist line 5 unsigned; S4 signing lines 1–4 would not sign line 5. Nothing deleted. |
 | Capture route wiring | **deferred** | SnackMachine contract still proposed; bridge characterized only. |
 
