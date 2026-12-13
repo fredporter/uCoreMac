@@ -24,7 +24,10 @@ live) performs GET-only probes — ``/api/health``,
 host states. ``UDOS_MAC_DISABLE_EXPECT`` selects the expected state:
 ``enabled`` (default) or ``disabled``. It makes no mutating or
 Apple-launching calls (the capabilities probe is non-invasive by
-design) and writes evidence only under the same in-repo guard.
+design) and writes evidence only under the same in-repo guard. Its
+default evidence path is ``docs/DISABLE_EVIDENCE.md`` — never the
+hand-written ``docs/PARITY_EVIDENCE.md`` run log/checklist, which only
+the live parity mode (``UDOS_MAC_LIVE=1``) overwrites.
 Exit 0 = all expectations met, 1 = mismatch, 2 = evidence refused.
 """
 
@@ -248,8 +251,9 @@ def run_disable_check(client, expect: str = "enabled") -> dict:
             "pass": all(c["pass"] for c in checks)}
 
 
-def _evidence_path() -> Path:
-    return Path(os.environ.get("UDOS_MAC_EVIDENCE", str(ROOT / "docs" / "PARITY_EVIDENCE.md")))
+def _evidence_path(disable_check: bool = False) -> Path:
+    default_name = "DISABLE_EVIDENCE.md" if disable_check else "PARITY_EVIDENCE.md"
+    return Path(os.environ.get("UDOS_MAC_EVIDENCE", str(ROOT / "docs" / default_name)))
 
 
 def _evidence_refused(evidence: Path) -> bool:
@@ -276,7 +280,7 @@ def main() -> int:
             print(json.dumps({"mode": "disable-check", "error": str(exc)}), file=sys.stderr)
             return 2
         print(json.dumps({**result, "generated_at": _now(), "base_url": base_url}, indent=2))
-        evidence = _evidence_path()
+        evidence = _evidence_path(disable_check=True)
         if _evidence_refused(evidence):
             print(f"evidence path outside repo refused: {evidence}", file=sys.stderr)
             return 2

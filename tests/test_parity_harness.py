@@ -114,6 +114,48 @@ class DisableCheckTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             harness.run_disable_check(FakeClient(self.ENABLED), "sideways")
 
+    def test_disable_check_default_evidence_is_not_parity_evidence(self):
+        # The disable-check must never overwrite the hand-written parity
+        # run log/checklist: its default evidence path is
+        # docs/DISABLE_EVIDENCE.md, while live mode keeps PARITY_EVIDENCE.md.
+        harness = load_harness()
+        env = {k: v for k, v in os.environ.items()
+               if k != "UDOS_MAC_EVIDENCE"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(harness._evidence_path(disable_check=True),
+                             ROOT / "docs" / "DISABLE_EVIDENCE.md")
+            self.assertEqual(harness._evidence_path(),
+                             ROOT / "docs" / "PARITY_EVIDENCE.md")
+            self.assertEqual(harness._evidence_path(disable_check=False),
+                             ROOT / "docs" / "PARITY_EVIDENCE.md")
+
+    def test_disable_check_run_never_alters_parity_evidence(self):
+        # End-to-end: a disable-check run (default evidence location)
+        # leaves docs/PARITY_EVIDENCE.md byte-identical.
+        harness = load_harness()
+        parity_before = (ROOT / "docs" / "PARITY_EVIDENCE.md").read_bytes()
+        env = {k: v for k, v in os.environ.items()
+               if k != "UDOS_MAC_EVIDENCE"}
+        env["UDOS_MAC_DISABLE_CHECK"] = "1"
+        env["UDOS_MAC_DISABLE_EXPECT"] = "enabled"
+        with mock.patch.dict(os.environ, env, clear=True), \
+             mock.patch.object(harness, "run_disable_check",
+                               return_value={"mode": "disable-check",
+                                             "expect": "enabled",
+                                             "checks": [],
+                                             "pass": True}):
+            self.assertEqual(harness.main(), 0)
+        try:
+            self.assertEqual(
+                (ROOT / "docs" / "PARITY_EVIDENCE.md").read_bytes(),
+                parity_before)
+            disable_evidence = ROOT / "docs" / "DISABLE_EVIDENCE.md"
+            self.assertTrue(disable_evidence.exists())
+            self.assertIn("disable-check evidence",
+                          disable_evidence.read_text())
+        finally:
+            (ROOT / "docs" / "DISABLE_EVIDENCE.md").unlink(missing_ok=True)
+
     def test_disable_check_evidence_outside_repo_refused(self):
         harness = load_harness()
         with mock.patch.dict(os.environ, {
