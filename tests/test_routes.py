@@ -29,9 +29,17 @@ from aiohttp.test_utils import AioHTTPTestCase, unittest_run_loop
 from aiohttp import web
 
 try:
-    from test_extension_lifecycle import FakeService, stub_profile
+    from test_extension_lifecycle import (
+        FakeService,
+        stub_profile,
+        stub_settings,
+    )
 except ImportError:  # ``tests.test_routes`` module path
-    from tests.test_extension_lifecycle import FakeService, stub_profile
+    from tests.test_extension_lifecycle import (
+        FakeService,
+        stub_profile,
+        stub_settings,
+    )
 
 
 class StubService(FakeService):
@@ -287,7 +295,7 @@ class MonitorProfileRoutingTests(AioHTTPTestCase):
     """S6: monitor is the only profile-gated route; env-clear disables it."""
 
     async def get_application(self):
-        stub_profile("owner-profile")
+        self._profile_stub = stub_profile("owner-profile").start()
         roots = '{"work": "/tmp"}'
         env = {"UCORE_MAC_MONITOR_PROFILE": "owner-profile",
                "UCORE_MAC_MONITOR_ROOTS": roots}
@@ -295,15 +303,8 @@ class MonitorProfileRoutingTests(AioHTTPTestCase):
         self._env_patch.start()
         # settings stub: register_monitor imports app.core.settings only
         # when owner+roots are set.
-        core = types.ModuleType("app.core")
-        settings_mod = types.ModuleType("app.core.settings")
-
-        class _Settings:
-            data_dir = Path("/tmp/ucore-mac-test-data")
-
-        settings_mod.settings = _Settings()  # type: ignore[attr-defined]
-        sys.modules.setdefault("app.core", core)
-        sys.modules["app.core.settings"] = settings_mod
+        self._settings_stub = stub_settings(
+            Path("/tmp/ucore-mac-test-data")).start()
         self.routes.set_host_pim_service(StubService())  # type: ignore[arg-type]
         app = web.Application()
         self.routes.register_mac_routes(app)
@@ -315,6 +316,8 @@ class MonitorProfileRoutingTests(AioHTTPTestCase):
 
     async def tearDownAsync(self):
         self.routes.set_host_pim_service(None)
+        self._settings_stub.stop()
+        self._profile_stub.stop()
         self._env_patch.stop()
         await super().tearDownAsync()
 
@@ -327,27 +330,27 @@ class MonitorProfileRoutingTests(AioHTTPTestCase):
 
     @unittest_run_loop
     async def test_monitor_wrong_profile_404(self):
-        stub_profile("someone-else")
+        self._profile_stub.set("someone-else")
         try:
             resp = await self.client.get("/api/mac/files/monitor")
         finally:
-            stub_profile("owner-profile")
+            self._profile_stub.set("owner-profile")
         self.assertEqual(resp.status, 404)
 
     @unittest_run_loop
     async def test_pim_routes_have_no_profile_gate(self):
         # Loopback-only: even with a different active profile, PIM passes.
-        stub_profile("someone-else")
+        self._profile_stub.set("someone-else")
         try:
             resp = await self.client.get("/api/mac/capabilities")
         finally:
-            stub_profile("owner-profile")
+            self._profile_stub.set("owner-profile")
         self.assertEqual(resp.status, 200)
 
 
 class MonitorUnconfiguredTests(AioHTTPTestCase):
     async def get_application(self):
-        stub_profile("owner-profile")
+        self._profile_stub = stub_profile("owner-profile").start()
         self._env_patch = mock.patch.dict(
             os.environ,
             {"UCORE_MAC_MONITOR_PROFILE": "", "UCORE_MAC_MONITOR_ROOTS": "{}"},
@@ -364,6 +367,7 @@ class MonitorUnconfiguredTests(AioHTTPTestCase):
 
     async def tearDownAsync(self):
         self.routes.set_host_pim_service(None)
+        self._profile_stub.stop()
         self._env_patch.stop()
         await super().tearDownAsync()
 

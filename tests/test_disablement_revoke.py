@@ -38,25 +38,64 @@ from aiohttp import web
 from aiohttp.test_utils import AioHTTPTestCase, unittest_run_loop
 
 try:
-    from test_extension_lifecycle import EXPECTED_ROUTES, FakeService, stub_profile
+    from test_extension_lifecycle import (
+        EXPECTED_ROUTES,
+        FakeService,
+        stub_profile,
+    )
 except ImportError:  # ``tests.test_routes`` module path
-    from tests.test_extension_lifecycle import EXPECTED_ROUTES, FakeService, stub_profile
+    from tests.test_extension_lifecycle import (
+        EXPECTED_ROUTES,
+        FakeService,
+        stub_profile,
+    )
+
+
+class _SettingsStub:
+    """Stub ``app.core.settings.settings`` via ``mock.patch.dict``.
+
+    Context manager or ``start()``/``stop()``; ``sys.modules`` is
+    restored on exit so nothing leaks between tests.
+    """
+
+    def __init__(self, data_dir: Path):
+        pkg = types.ModuleType("app")
+        pkg.__path__ = []  # type: ignore[attr-defined]
+        core = types.ModuleType("app.core")
+        core.__path__ = []  # type: ignore[attr-defined]
+        settings_mod = types.ModuleType("app.core.settings")
+
+        class _Settings:
+            pass
+
+        self.settings = _Settings()
+        self.settings.data_dir = data_dir  # type: ignore[attr-defined]
+        settings_mod.settings = self.settings  # type: ignore[attr-defined]
+        self._patcher = mock.patch.dict(sys.modules, {
+            "app": pkg,
+            "app.core": core,
+            "app.core.settings": settings_mod,
+        })
+
+    def start(self):
+        self._patcher.start()
+        return self
+
+    def stop(self):
+        self._patcher.stop()
+
+    def __enter__(self):
+        self._patcher.start()
+        return self
+
+    def __exit__(self, *exc_info):
+        self._patcher.stop()
+        return False
 
 
 def _stub_settings(data_dir: Path):
-    """Install app.core.settings.settings with a temp data_dir."""
-    core = types.ModuleType("app.core")
-    settings_mod = types.ModuleType("app.core.settings")
-
-    class _Settings:
-        pass
-
-    settings = _Settings()
-    settings.data_dir = data_dir  # type: ignore[attr-defined]
-    settings_mod.settings = settings  # type: ignore[attr-defined]
-    sys.modules.setdefault("app.core", core)
-    sys.modules["app.core.settings"] = settings_mod
-    return settings
+    """Install ``app.core.settings.settings`` with a temp data_dir."""
+    return _SettingsStub(data_dir)
 
 
 def _register(app, svc=None):
@@ -102,18 +141,21 @@ class MonitorEnvClearedTests(AioHTTPTestCase):
     file created. Registration must not create the snapshot."""
 
     async def get_application(self):
-        stub_profile("any-profile")
+        self._profile_stub = stub_profile("any-profile").start()
         env = {k: v for k, v in os.environ.items()
                if k not in ("UCORE_MAC_MONITOR_PROFILE", "UCORE_MAC_MONITOR_ROOTS")}
         self._env_patch = mock.patch.dict(os.environ, env, clear=True)
         self._env_patch.start()
         self._tmp = tempfile.TemporaryDirectory()
-        _stub_settings(Path(self._tmp.name) / "data")
+        self._settings_stub = _stub_settings(
+            Path(self._tmp.name) / "data").start()
         app = web.Application()
         _register(app)
         return app
 
     async def tearDownAsync(self):
+        self._settings_stub.stop()
+        self._profile_stub.stop()
         self._env_patch.stop()
         self._tmp.cleanup()
         await super().tearDownAsync()
@@ -127,20 +169,15 @@ class MonitorEnvClearedTests(AioHTTPTestCase):
         self.assertEqual(resp.status, 200)
         body = await resp.json()
         self.assertFalse(body["configured"])
-        stub_profile("someone-else")
-        try:
-            resp = await self.client.get("/api/mac/files/monitor")
-            self.assertEqual(resp.status, 200)
-            self.assertFalse((await resp.json())["configured"])
-        finally:
-            stub_profile("any-profile")
-        stub_profile(None)
-        try:
-            resp = await self.client.get("/api/mac/files/monitor")
-            self.assertEqual(resp.status, 200)
-            self.assertFalse((await resp.json())["configured"])
-        finally:
-            stub_profile("any-profile")
+        self._profile_stub.set("someone-else")
+        resp = await self.client.get("/api/mac/files/monitor")
+        self.assertEqual(resp.status, 200)
+        self.assertFalse((await resp.json())["configured"])
+        self._profile_stub.set(None)
+        resp = await self.client.get("/api/mac/files/monitor")
+        self.assertEqual(resp.status, 200)
+        self.assertFalse((await resp.json())["configured"])
+        self._profile_stub.set("any-profile")
 
     @unittest_run_loop
     async def test_monitor_env_cleared_no_task_no_state_file(self):
@@ -154,7 +191,7 @@ class MonitorOwnerSetProfileNoneTests(AioHTTPTestCase):
     wrong profile: ``selected != owner``)."""
 
     async def get_application(self):
-        stub_profile(None)
+        self._profile_stub = stub_profile(None).start()
         self._tmp = tempfile.TemporaryDirectory()
         root = Path(self._tmp.name) / "Docs"
         root.mkdir()
@@ -163,12 +200,15 @@ class MonitorOwnerSetProfileNoneTests(AioHTTPTestCase):
         env["UCORE_MAC_MONITOR_ROOTS"] = f'{{"work": "{root}"}}'
         self._env_patch = mock.patch.dict(os.environ, env, clear=True)
         self._env_patch.start()
-        _stub_settings(Path(self._tmp.name) / "data")
+        self._settings_stub = _stub_settings(
+            Path(self._tmp.name) / "data").start()
         app = web.Application()
         _register(app)
         return app
 
     async def tearDownAsync(self):
+        self._settings_stub.stop()
+        self._profile_stub.stop()
         self._env_patch.stop()
         self._tmp.cleanup()
         await super().tearDownAsync()
@@ -187,16 +227,16 @@ class ICloudHandoffRevokeTests(unittest.TestCase):
         from udos_mac.src.office import cloud_handoff_root
 
         with tempfile.TemporaryDirectory() as tmp:
-            _stub_settings(Path(tmp) / "data")
-            env = {k: v for k, v in os.environ.items()
-                   if k != "UCORE_ICLOUD_HANDOFF_ROOT"}
-            with mock.patch.dict(os.environ, env, clear=True):
-                app = web.Application()
-                _register(app)
-                self.assertIn("office_handoff", app)
-                self.assertIsNone(cloud_handoff_root())
-                # The registered callable is cloud_handoff_root itself.
-                self.assertIs(app["office_handoff"][1], cloud_handoff_root)
+            with _stub_settings(Path(tmp) / "data"):
+                env = {k: v for k, v in os.environ.items()
+                       if k != "UCORE_ICLOUD_HANDOFF_ROOT"}
+                with mock.patch.dict(os.environ, env, clear=True):
+                    app = web.Application()
+                    _register(app)
+                    self.assertIn("office_handoff", app)
+                    self.assertIsNone(cloud_handoff_root())
+                    # The registered callable is cloud_handoff_root itself.
+                    self.assertIs(app["office_handoff"][1], cloud_handoff_root)
 
     def test_iclould_root_set_resolves_when_dir_exists(self):
         from udos_mac.src.office import cloud_handoff_root
@@ -227,19 +267,19 @@ class RollbackPreservesStateTests(unittest.TestCase):
             before = state_path.read_bytes()
             self.assertTrue(before)
 
-            _stub_settings(data_dir)
-            env_on = dict(os.environ)
-            env_on["UCORE_MAC_MONITOR_PROFILE"] = "owner-profile"
-            env_on["UCORE_MAC_MONITOR_ROOTS"] = f'{{"work": "{root}"}}'
-            env_off = {k: v for k, v in os.environ.items()
-                       if k not in ("UCORE_MAC_MONITOR_PROFILE",
-                                    "UCORE_MAC_MONITOR_ROOTS")}
-            for env in (env_on, env_off, env_on):
-                with mock.patch.dict(os.environ, env, clear=True):
-                    app = web.Application()
-                    _register(app)
-                    # Registration never scans or rewrites the snapshot.
-                    self.assertEqual(state_path.read_bytes(), before)
+            with _stub_settings(data_dir):
+                env_on = dict(os.environ)
+                env_on["UCORE_MAC_MONITOR_PROFILE"] = "owner-profile"
+                env_on["UCORE_MAC_MONITOR_ROOTS"] = f'{{"work": "{root}"}}'
+                env_off = {k: v for k, v in os.environ.items()
+                           if k not in ("UCORE_MAC_MONITOR_PROFILE",
+                                        "UCORE_MAC_MONITOR_ROOTS")}
+                for env in (env_on, env_off, env_on):
+                    with mock.patch.dict(os.environ, env, clear=True):
+                        app = web.Application()
+                        _register(app)
+                        # Registration never scans or rewrites the snapshot.
+                        self.assertEqual(state_path.read_bytes(), before)
 
     def test_owner_change_orphans_old_snapshot_unchanged(self):
         from udos_mac.src.file_monitor import FileMonitor
@@ -258,13 +298,13 @@ class RollbackPreservesStateTests(unittest.TestCase):
             FileMonitor({"Docs": root.resolve()}, old_path).scan()
             before = old_path.read_bytes()
 
-            _stub_settings(data_dir)
-            env = dict(os.environ)
-            env["UCORE_MAC_MONITOR_PROFILE"] = "other-owner"
-            env["UCORE_MAC_MONITOR_ROOTS"] = f'{{"work": "{root}"}}'
-            with mock.patch.dict(os.environ, env, clear=True):
-                app = web.Application()
-                _register(app)
+            with _stub_settings(data_dir):
+                env = dict(os.environ)
+                env["UCORE_MAC_MONITOR_PROFILE"] = "other-owner"
+                env["UCORE_MAC_MONITOR_ROOTS"] = f'{{"work": "{root}"}}'
+                with mock.patch.dict(os.environ, env, clear=True):
+                    app = web.Application()
+                    _register(app)
             new_path = _path("other-owner")
             self.assertNotEqual(old_path, new_path)
             # Orphaned, not deleted; the new owner's file is not

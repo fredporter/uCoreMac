@@ -67,16 +67,99 @@ class FakeService:
         return _handler
 
 
-def stub_profile(profile_id):
-    """Install app.api.connections_api.profile returning profile_id."""
-    pkg = types.ModuleType("app")
-    api = types.ModuleType("app.api")
-    conn = types.ModuleType("app.api.connections_api")
-    conn.profile = lambda request: profile_id  # type: ignore[attr-defined]
-    sys.modules.setdefault("app", pkg)
-    sys.modules.setdefault("app.api", api)
-    sys.modules["app.api.connections_api"] = conn
-    return conn
+class _ProfileStub:
+    """Stub ``app.api.connections_api.profile`` via ``mock.patch.dict``.
+
+    Usable as a context manager (``with stub_profile(pid) as stub:``,
+    swapping the active profile with ``stub.set(pid)``) or via
+    ``start()``/``stop()`` from async ``get_application``/``tearDownAsync``.
+    The ``sys.modules`` entries are removed/restored on exit, so nothing
+    leaks into neighbouring tests in any execution order.
+    """
+
+    def __init__(self, profile_id=None):
+        self._profile_id = profile_id
+        pkg = types.ModuleType("app")
+        pkg.__path__ = []  # type: ignore[attr-defined]
+        api = types.ModuleType("app.api")
+        api.__path__ = []  # type: ignore[attr-defined]
+        conn = types.ModuleType("app.api.connections_api")
+        conn.profile = lambda request: self._profile_id  # type: ignore[attr-defined]
+        self._patcher = mock.patch.dict(sys.modules, {
+            "app": pkg,
+            "app.api": api,
+            "app.api.connections_api": conn,
+        })
+
+    def set(self, profile_id):
+        self._profile_id = profile_id
+
+    def start(self):
+        self._patcher.start()
+        return self
+
+    def stop(self):
+        self._patcher.stop()
+
+    def __enter__(self):
+        self._patcher.start()
+        return self
+
+    def __exit__(self, *exc_info):
+        self._patcher.stop()
+        return False
+
+
+def stub_profile(profile_id=None):
+    """Install ``app.api.connections_api.profile`` returning profile_id."""
+    return _ProfileStub(profile_id)
+
+
+class _SettingsStub:
+    """Stub ``app.core.settings.settings`` via ``mock.patch.dict``.
+
+    Same lifecycle contract as :class:`_ProfileStub`: context manager or
+    ``start()``/``stop()``; ``sys.modules`` is restored on exit.
+    """
+
+    def __init__(self, data_dir):
+        pkg = types.ModuleType("app")
+        pkg.__path__ = []  # type: ignore[attr-defined]
+        core = types.ModuleType("app.core")
+        core.__path__ = []  # type: ignore[attr-defined]
+        settings_mod = types.ModuleType("app.core.settings")
+
+        class _Settings:
+            pass
+
+        self.settings = _Settings()
+        self.settings.data_dir = data_dir  # type: ignore[attr-defined]
+        settings_mod.settings = self.settings  # type: ignore[attr-defined]
+        self._patcher = mock.patch.dict(sys.modules, {
+            "app": pkg,
+            "app.core": core,
+            "app.core.settings": settings_mod,
+        })
+
+    def start(self):
+        self._patcher.start()
+        return self
+
+    def stop(self):
+        self._patcher.stop()
+
+    def __enter__(self):
+        self._patcher.start()
+        return self
+
+    def __exit__(self, *exc_info):
+        self._patcher.stop()
+        return False
+
+
+def stub_settings(data_dir):
+    """Install ``app.core.settings.settings`` with the given data_dir."""
+    return _SettingsStub(data_dir)
 
 
 
