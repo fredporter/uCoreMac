@@ -161,6 +161,12 @@ class RemindersTests(unittest.TestCase):
         macos_service(runner).intake_apple_reminders(limit=9999)
         self.assertIn("const limit = 100;", runner.scripts[0])
 
+    def test_flagged_reminders_filtered_before_limit(self):
+        runner = FakeRunner(default=json.dumps({"ok": True, "items": []}))
+        macos_service(runner).intake_apple_reminders(list_name="Tour's list", flagged_only=True)
+        self.assertIn('whose({"completed": false, "flagged": true})', runner.scripts[0])
+        self.assertIn('flagged: Boolean(r.flagged())', runner.scripts[0])
+
     def test_intake_list_not_found(self):
         runner = FakeRunner(default=json.dumps(
             {"ok": False, "error": "List not found: X", "items": []}))

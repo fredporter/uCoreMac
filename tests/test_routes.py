@@ -242,6 +242,20 @@ class RouteValidationTests(AioHTTPTestCase):
         self.assertEqual((await resp.json())["count"], 0)
 
     @unittest_run_loop
+    async def test_flagged_reminders_intake(self):
+        captured = {}
+        def intake(**kwargs):
+            captured.update(kwargs)
+            return {"ok": True, "items": []}
+        self.svc.intake_apple_reminders = intake
+        path = "/api/mac/reminders/intake?list=Tour&flagged_only="
+        self.assertEqual((await self.client.get(path + "unexpected")).status, 400)
+        self.assertFalse(captured)
+        self.assertEqual((await self.client.get(path + "true")).status, 200)
+        self.assertTrue(captured["flagged_only"])
+        self.assertEqual(captured["list_name"], "Tour")
+
+    @unittest_run_loop
     async def test_intake_bad_limit_400_typed(self):
         for path in ("/api/mac/notes/intake?limit=banana",
                      "/api/mac/reminders/intake?limit=banana"):

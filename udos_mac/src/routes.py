@@ -181,6 +181,9 @@ async def handle_mac_reminders_intake(request: web.Request) -> web.Response:
     """GET /api/mac/reminders/intake — Query reminders from Apple Reminders."""
     list_name = request.query.get("list")
     limit_str = request.query.get("limit", "25")
+    flagged = request.query.get("flagged_only", "false").lower()
+    if flagged not in {"true", "false", "1", "0", "yes", "no"}:
+        return _bad_request("flagged_only must be a boolean")
     completed_str = request.query.get("completed", "false").lower()
     completed = completed_str in ("true", "1", "yes")
 
@@ -190,7 +193,10 @@ async def handle_mac_reminders_intake(request: web.Request) -> web.Response:
         return _bad_request("limit must be an integer")
 
     svc = get_host_pim_service()
-    res = await asyncio.to_thread(svc.intake_apple_reminders, list_name=list_name, limit=limit, completed=completed)
+    res = await asyncio.to_thread(
+        svc.intake_apple_reminders, list_name=list_name, limit=limit, completed=completed,
+        **({"flagged_only": True} if flagged in {"true", "1", "yes"} else {}),
+    )
     return _respond(res)
 
 

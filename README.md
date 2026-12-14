@@ -250,3 +250,12 @@ python3 scripts/verify_apple_parity.py` (GET-only; exit 0 pass /
 Out of scope here (deferred): wiring `AppleIntelligenceBridge` to routes
 (destination/`run_id` validation is a pre-wiring blocker), Swift helper
 build, file-monitor/office changes, Linux fallback removal.
+
+### Flagged Reminders
+
+`GET /api/mac/reminders/intake?list=Tour&flagged_only=true` reads flagged,
+incomplete reminders from the named list. The native query applies the flag
+before the result limit. Omit `flagged_only` for both flagged and unflagged
+items. Use `completed=true` to read completed items instead. Each result
+includes its native `flagged` value. This endpoint performs a one-time read.
+Configure persistent list selections and binder destinations in uCore Connections.

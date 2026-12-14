@@ -437,6 +437,7 @@ class HostPIMService:
         list_name: Optional[str] = None,
         limit: int = 25,
         completed: bool = False,
+        flagged_only: bool = False,
     ) -> Dict[str, Any]:
         """Query tasks/reminders from Apple Reminders via JXA."""
         if not self.is_macos():
@@ -446,8 +447,10 @@ class HostPIMService:
                 "items": [],
             }
 
-        safe_list = (list_name or "").replace("\\", "\\\\").replace('"', '\\"')
-        completed_val = "true" if completed else "false"
+        list_literal = json.dumps(list_name or "")
+        criteria = {"completed": completed}
+        if flagged_only:
+            criteria["flagged"] = True
         safe_limit = max(1, min(int(limit), 100))
 
         script = f"""
@@ -455,16 +458,16 @@ class HostPIMService:
             try {{
                 const app = Application("Reminders");
                 let targetList;
-                if ("{safe_list}") {{
-                    const matches = app.lists.whose({{ name: "{safe_list}" }})();
+                if ({list_literal}) {{
+                    const matches = app.lists.whose({{ name: {list_literal} }})();
                     if (!matches || matches.length === 0) {{
-                        return JSON.stringify({{ ok: false, error: 'List not found: {safe_list}', items: [] }});
+                        return JSON.stringify({{ ok: false, error: 'List not found: ' + {list_literal}, items: [] }});
                     }}
                     targetList = matches[0];
                 }} else {{
                     targetList = app.defaultList();
                 }}
-                const rems = targetList.reminders.whose({{ completed: {completed_val} }})();
+                const rems = targetList.reminders.whose({json.dumps(criteria)})();
                 const limit = {safe_limit};
                 const items = [];
                 for (let i = 0; i < Math.min(rems.length, limit); i++) {{
@@ -480,6 +483,7 @@ class HostPIMService:
                         notes: r.body() || "",
                         due_date: dueDateStr,
                         completed: r.completed(),
+                        flagged: Boolean(r.flagged()),
                         list: targetList.name()
                     }});
                 }}
